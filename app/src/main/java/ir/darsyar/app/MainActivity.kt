@@ -85,11 +85,10 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  }
  }
  }
- }
- }
  if(taskDlg)TaskDialog({taskDlg=false}){title,subject,reminder->val t=Task(UUID.randomUUID().toString(),title,subject,false,reminder);tasks=tasks+t;saveTasks();if(reminder>System.currentTimeMillis())schedule(ctx,t);taskDlg=false}
  if(noteDlg)NoteDialog(editing,{noteDlg=false;editing=null}){title,subject,body->val old=editing;notes=if(old==null)notes+Note(UUID.randomUUID().toString(),title,subject,body)else notes.map{if(it.id==old.id)old.copy(title=title,subject=subject,body=body)else it};saveNotes();noteDlg=false;editing=null}
  if(examDlg)ExamDialog({examDlg=false}){title,subject,date->exams=exams+Exam(UUID.randomUUID().toString(),title,subject,date);saveExams();examDlg=false}
+ }
  }
 }
 @Composable private fun StatBox(label:String,value:String,modifier:Modifier){Card(modifier,colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)){Column(Modifier.padding(10.dp).fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.AutoGraph,null,tint=purple);Text(value,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold,color=ink);Text(label,style=MaterialTheme.typography.labelSmall,color=muted)}}}
@@ -102,3 +101,41 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  AlertDialog(onDismissRequest=dismiss,title={Text("ثبت امتحان 📅")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(title,{title=it},label={Text("نام امتحان")},singleLine=true);OutlinedTextField(subject,{subject=it},label={Text("درس")},singleLine=true);OutlinedButton(onClick={val cal=Calendar.getInstance();DatePickerDialog(c,{_,y,m,d->cal.set(y,m,d,9,0);date=cal.timeInMillis},cal.get(Calendar.YEAR),cal.get(Calendar.MONTH),cal.get(Calendar.DAY_OF_MONTH)).show()},modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.CalendarMonth,null);Text(if(date==0L)"انتخاب تاریخ" else fmt(date))}}},confirmButton={TextButton(onClick={if(title.isNotBlank()&&date>0)save(title.trim(),subject.trim(),date)}){Text("ذخیره")}},dismissButton={TextButton(onClick=dismiss){Text("انصراف")}})}
 private fun fmt(t:Long)=SimpleDateFormat("yyyy/MM/dd - HH:mm",Locale("fa")).format(Date(t))
 private fun schedule(ctx:android.content.Context,t:Task){val data=Data.Builder().putString("title",t.title).putString("subject",t.subject).build();val req=OneTimeWorkRequestBuilder<ReminderWorker>().setInputData(data).setInitialDelay((t.reminder-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS).build();WorkManager.getInstance(ctx).enqueueUniqueWork("reminder-"+t.id,ExistingWorkPolicy.REPLACE,req)}
+
+
+private class ReminderWorker(context: android.content.Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result {
+        val title = inputData.getString("title") ?: "یادآوری درس‌یار"
+        val subject = inputData.getString("subject").orEmpty()
+        val manager = applicationContext.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val channelId = "darsyar_reminders"
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val channel = android.app.NotificationChannel(
+                channelId,
+                "یادآورهای درس‌یار",
+                android.app.NotificationManager.IMPORTANCE_DEFAULT
+            )
+            manager.createNotificationChannel(channel)
+        }
+        val intent = android.content.Intent(applicationContext, MainActivity::class.java)
+        val pendingIntent = android.app.PendingIntent.getActivity(
+            applicationContext,
+            0,
+            intent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            android.app.Notification.Builder(applicationContext, channelId)
+        } else {
+            @Suppress("DEPRECATION")
+            android.app.Notification.Builder(applicationContext)
+        }.setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(if (subject.isBlank()) "زمان انجام کار رسیده است." else "درس: $subject")
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(System.currentTimeMillis().toInt(), notification)
+        return Result.success()
+    }
+}
