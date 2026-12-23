@@ -505,7 +505,6 @@ class MainActivity:ComponentActivity(){
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun FocusScreen(
     padding:PaddingValues,seconds:Int,running:Boolean,sessions:Int,plans:List<PlanItem>,
     focusMinutes:Int,breakMinutes:Int,isBreak:Boolean,target:String,
