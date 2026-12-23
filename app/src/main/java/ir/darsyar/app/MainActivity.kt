@@ -88,7 +88,11 @@ class MainActivity:ComponentActivity(){
     var showFileDialog by remember{mutableStateOf(false)}
     var calendarMode by remember{mutableStateOf("هفتگی")}
     var selectedDay by remember{mutableLongStateOf(dayStart(System.currentTimeMillis()))}
-    var seconds by remember{mutableIntStateOf(1500)}
+    var focusMinutes by remember{mutableIntStateOf(prefs.getInt("focusMinutes",25))}
+    var breakMinutes by remember{mutableIntStateOf(prefs.getInt("breakMinutes",5))}
+    var focusIsBreak by remember{mutableStateOf(false)}
+    var focusTarget by remember{mutableStateOf("")}
+    var seconds by remember{mutableIntStateOf(focusMinutes*60)}
     var running by remember{mutableStateOf(false)}
     var sessions by remember{mutableIntStateOf(prefs.getInt("sessions",0))}
     val filePicker= rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
@@ -141,9 +145,13 @@ class MainActivity:ComponentActivity(){
                         onAdd={filePicker.launch(arrayOf("*/*"))},
                         onOpen={f->try{val u=android.net.Uri.parse(f.uri);val i=Intent(Intent.ACTION_VIEW).setDataAndType(u,ctx.contentResolver.getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);ctx.startActivity(i)}catch(_:Exception){}},
                         onDelete={f->files=files.filterNot{it.id==f.id};saveFiles()})
-                    else->FocusScreen(padding,seconds,running,sessions,
-                        onToggle={running=!running},onReset={running=false;seconds=1500},
-                        onFinish={running=false;seconds=1500;sessions++;prefs.edit().putInt("sessions",sessions).apply()})
+                    else->FocusScreen(padding,seconds,running,sessions,plans,focusMinutes,breakMinutes,focusIsBreak,focusTarget,
+                        onTarget={focusTarget=it},
+                        onFocusMinutes={focusMinutes=it;focusIsBreak=false;seconds=it*60;running=false;prefs.edit().putInt("focusMinutes",it).apply()},
+                        onBreakMinutes={breakMinutes=it;prefs.edit().putInt("breakMinutes",it).apply()},
+                        onToggle={running=!running},onReset={running=false;seconds=(if(focusIsBreak)breakMinutes else focusMinutes)*60},
+                        onFinish={running=false;sessions++;prefs.edit().putInt("sessions",sessions).apply();focusIsBreak=!focusIsBreak;seconds=(if(!focusIsBreak)breakMinutes else focusMinutes)*60},
+                        onResetSessions={sessions=0;prefs.edit().putInt("sessions",0).apply()})
                 }
             }
             if(showAdd)PlanDialog(
@@ -311,16 +319,46 @@ class MainActivity:ComponentActivity(){
     }
 }
 
-@Composable private fun FocusScreen(padding:PaddingValues,seconds:Int,running:Boolean,sessions:Int,onToggle:()->Unit,onReset:()->Unit,onFinish:()->Unit){
-    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun FocusScreen(
+    padding:PaddingValues,seconds:Int,running:Boolean,sessions:Int,plans:List<PlanItem>,
+    focusMinutes:Int,breakMinutes:Int,isBreak:Boolean,target:String,
+    onTarget:(String)->Unit,onFocusMinutes:(Int)->Unit,onBreakMinutes:(Int)->Unit,
+    onToggle:()->Unit,onReset:()->Unit,onFinish:()->Unit,onResetSessions:()->Unit
+){
+    var expanded by remember{mutableStateOf(false)}
+    Column(Modifier.fillMaxSize().padding(padding).padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
         Text("اتاق تمرکز 🧠",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.ExtraBold,color=ink)
-        Text("یک قدم کوچک برای پیشرفت امروزت.",color=muted)
-        Spacer(Modifier.height(25.dp))
-        Box(Modifier.size(250.dp).background(Color.White,CircleShape),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.SelfImprovement,null,tint=teal,modifier=Modifier.size(34.dp));Text(String.format(Locale.US,"%02d:%02d",seconds/60,seconds%60),style=MaterialTheme.typography.displayLarge,fontWeight=FontWeight.ExtraBold,color=purple);Text("تایمر پومودورو",color=muted)}}
-        Spacer(Modifier.height(22.dp))
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onClick=onToggle){Text(if(running)"مکث" else "شروع")};OutlinedButton(onClick=onReset){Text("تنظیم مجدد")};OutlinedButton(onClick=onFinish){Text("ثبت جلسه")}}
-        Text("🔥 "+sessions+" جلسه تمرکز تا الان",color=purple,fontWeight=FontWeight.Bold,modifier=Modifier.padding(16.dp))
-        Text("۲۵ دقیقه تلاش، ۵ دقیقه استراحت 🌿",color=muted)
+        Text("موضوع تمرکز (اختیاری)",color=muted)
+        ExposedDropdownMenuBox(expanded=expanded,onExpandedChange={expanded=!expanded}){
+            OutlinedTextField(value=target, onValueChange={},readOnly=true,label={Text("بدون موضوع یا انتخاب کار")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(expanded)},modifier=Modifier.menuAnchor().fillMaxWidth())
+            ExposedDropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){
+                DropdownMenuItem(text={Text("تمرکز آزاد · بدون موضوع")},onClick={onTarget("");expanded=false})
+                plans.filter{!it.done && it.kind in listOf("کلاس","امتحان","تکلیف","مطالعه")}.forEach{p->
+                    DropdownMenuItem(text={Text(p.subject+" · "+p.title)},onClick={onTarget(p.subject+" · "+p.title);expanded=false})
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
+            Text("تمرکز:")
+            IconButton(onClick={onFocusMinutes((focusMinutes-5).coerceAtLeast(5))}){Icon(Icons.Default.Remove,null)}
+            Text("$focusMinutes دقیقه",fontWeight=FontWeight.Bold)
+            IconButton(onClick={onFocusMinutes((focusMinutes+5).coerceAtMost(180))}){Icon(Icons.Default.Add,null)}
+        }
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
+            Text("استراحت:")
+            IconButton(onClick={onBreakMinutes((breakMinutes-1).coerceAtLeast(1))}){Icon(Icons.Default.Remove,null)}
+            Text("$breakMinutes دقیقه",fontWeight=FontWeight.Bold)
+            IconButton(onClick={onBreakMinutes((breakMinutes+1).coerceAtMost(60))}){Icon(Icons.Default.Add,null)}
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.size(220.dp).background(Color.White,CircleShape),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.SelfImprovement,null,tint=teal,modifier=Modifier.size(32.dp));Text(String.format(Locale.US,"%02d:%02d",seconds/60,seconds%60),style=MaterialTheme.typography.displayLarge,fontWeight=FontWeight.ExtraBold,color=purple);Text(if(isBreak)"زمان استراحت" else "زمان تمرکز",color=muted)}}
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){Button(onClick=onToggle){Text(if(running)"مکث" else "شروع")};OutlinedButton(onClick=onReset){Text("صفر کردن تایمر")};OutlinedButton(onClick=onFinish){Text("پایان نوبت")}}
+        Text("🔥 $sessions جلسه تمرکز تا الان",color=purple,fontWeight=FontWeight.Bold,modifier=Modifier.padding(8.dp))
+        TextButton(onClick=onResetSessions){Text("صفر کردن شمارندهٔ جلسات")}
+        Text("پایان هر نوبت به پیشرفت جلسات تمرکز اضافه می‌شود.",color=muted,style=MaterialTheme.typography.labelSmall)
     }
 }
 
