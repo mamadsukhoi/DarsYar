@@ -178,9 +178,11 @@ class MainActivity:ComponentActivity(){
                             var chosenTime:Long?=null
                             for(hour in candidateHours){
                                 val candidate=Calendar.getInstance().apply{timeInMillis=studyDay;set(Calendar.HOUR_OF_DAY,hour);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)}.timeInMillis
+                                val sessionEnd=candidate+TimeUnit.MINUTES.toMillis(practiceMinutes.toLong())
                                 val collides=plans.any{existing->
-                                    kotlin.math.abs(existing.date-candidate)<TimeUnit.MINUTES.toMillis((practiceMinutes.coerceAtLeast(15)).toLong()) &&
-                                    dayStart(existing.date)==dayStart(candidate)
+                                    val existingDuration=if(existing.generated)practiceMinutes else when(existing.kind){"کلاس"->90;"امتحان"->120;else->60}
+                                    val existingEnd=existing.date+TimeUnit.MINUTES.toMillis(existingDuration.toLong())
+                                    candidate<existingEnd && existing.date<sessionEnd
                                 }
                                 if(candidate>now+TimeUnit.MINUTES.toMillis(1) && !collides){chosenTime=candidate;break}
                             }
@@ -200,7 +202,12 @@ class MainActivity:ComponentActivity(){
                                 if(plans.any{it.generated && it.subject==subject && dayStart(it.date)==studyDay})continue
                                 for(hour in candidateHours){
                                     val candidate=Calendar.getInstance().apply{timeInMillis=studyDay;set(Calendar.HOUR_OF_DAY,hour);set(Calendar.MINUTE=0);set(Calendar.SECOND=0);set(Calendar.MILLISECOND=0)}.timeInMillis
-                                    val collides=plans.any{existing->dayStart(existing.date)==studyDay && kotlin.math.abs(existing.date-candidate)<TimeUnit.MINUTES.toMillis(practiceMinutes.toLong())}
+                                    val sessionEnd=candidate+TimeUnit.MINUTES.toMillis(practiceMinutes.toLong())
+                                    val collides=plans.any{existing->
+                                        val existingDuration=if(existing.generated)practiceMinutes else when(existing.kind){"کلاس"->90;"امتحان"->120;else->60}
+                                        val existingEnd=existing.date+TimeUnit.MINUTES.toMillis(existingDuration.toLong())
+                                        candidate<existingEnd && existing.date<sessionEnd
+                                    }
                                     if(candidate>now+TimeUnit.MINUTES.toMillis(1) && !collides){
                                         val study=PlanItem(UUID.randomUUID().toString(),"جلسه تقویتی "+subject+" · "+sessionNo,subject,"مطالعه",candidate,false,if(manualBoost)"برنامه‌ریزی شخصی" else level,true)
                                         plans=plans+study;scheduleSingle(ctx,study,"جلسه تقویتی "+subject+" · "+practiceMinutes+" دقیقه")
