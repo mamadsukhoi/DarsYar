@@ -148,21 +148,42 @@ class MainActivity:ComponentActivity(){
             }
             if(showAdd)PlanDialog(
                 dismiss={showAdd=false},
-                onSave={title,subject,kind,date,level->
+                onSave={title,subject,kind,date,level,repeatMode,repeatUntil->
                     val item=PlanItem(UUID.randomUUID().toString(),title,subject,kind,date,false,level,false)
                     plans=plans+item
                     savePlans()
                     scheduleReminders(ctx,item)
                     if(kind=="امتحان"){
-                        val count=when(level){"ضعیف"->5;"متوسط"->3;else->1}
-                        val offsets=when(count){5->listOf(10,7,4,2,1);3->listOf(5,2,1);else->listOf(1)}
-                        offsets.forEachIndexed{index,days->
-                            val sessionDate=date-TimeUnit.DAYS.toMillis(days.toLong())
-                            if(sessionDate>System.currentTimeMillis()+TimeUnit.HOURS.toMillis(1)){
-                                val study=PlanItem(UUID.randomUUID().toString(),"مرور "+subject+" · جلسه "+(index+1),subject,"مطالعه",sessionDate,false,level,true)
-                                plans=plans+study
-                                scheduleSingle(ctx,study,"زمان مرور و تقویت درس "+subject)
+                        val dailySessions=if(level=="ضعیف")3 else if(level=="متوسط")2 else 1
+                        val days=if(level=="ضعیف")listOf(3,2,1) else if(level=="متوسط")listOf(2,1) else listOf(1)
+                        var sessionNo=1
+                        days.forEach{daysBefore->
+                            repeat(dailySessions){slot->
+                                val cal=Calendar.getInstance().apply{
+                                    timeInMillis=date-TimeUnit.DAYS.toMillis(daysBefore.toLong())
+                                    set(Calendar.HOUR_OF_DAY,listOf(8,14,19)[slot.coerceAtMost(2)])
+                                    set(Calendar.MINUTE,0);set(Calendar.SECOND,0)
+                                }
+                                if(cal.timeInMillis>System.currentTimeMillis()+TimeUnit.MINUTES.toMillis(1)){
+                                    val study=PlanItem(UUID.randomUUID().toString(),"مرور "+subject+" · نوبت "+sessionNo,subject,"مطالعه",cal.timeInMillis,false,level,true)
+                                    plans=plans+study
+                                    scheduleSingle(ctx,study,"نوبت "+(slot+1)+" مرور و تقویت درس "+subject)
+                                    sessionNo++
+                                }
                             }
+                        }
+                        savePlans()
+                    }
+                    if(kind=="کلاس" && repeatMode!="بدون تکرار"){
+                        val next=Calendar.getInstance().apply{timeInMillis=date}
+                        var session=2
+                        while(session<=80){
+                            if(repeatMode=="هفتگی")next.add(Calendar.DAY_OF_MONTH,7) else next.add(Calendar.MONTH,1)
+                            if(next.timeInMillis>repeatUntil)break
+                            val occurrence=PlanItem(UUID.randomUUID().toString(),title+" · جلسه "+session,subject,kind,next.timeInMillis,false,level,false)
+                            plans=plans+occurrence
+                            scheduleReminders(ctx,occurrence)
+                            session++
                         }
                         savePlans()
                     }
@@ -304,12 +325,14 @@ class MainActivity:ComponentActivity(){
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun PlanDialog(dismiss:()->Unit,onSave:(String,String,String,Long,String)->Unit){
+@Composable private fun PlanDialog(dismiss:()->Unit,onSave:(String,String,String,Long,String,String,Long)->Unit){
     val c=LocalContext.current
     var title by remember{mutableStateOf("")}
     var subject by remember{mutableStateOf("")}
     var kind by remember{mutableStateOf("کلاس")}
     var level by remember{mutableStateOf("متوسط")}
+    var repeatMode by remember{mutableStateOf("هفتگی")}
+    var repeatUntil by remember{mutableLongStateOf(System.currentTimeMillis()+TimeUnit.DAYS.toMillis(180))}
     var date by remember{mutableLongStateOf(System.currentTimeMillis()+TimeUnit.HOURS.toMillis(2))}
     var expanded by remember{mutableStateOf(false)}
     AlertDialog(onDismissRequest=dismiss,title={Text("افزودن به برنامه 📅")},text={
@@ -326,14 +349,24 @@ class MainActivity:ComponentActivity(){
                 val cal=Calendar.getInstance().apply{timeInMillis=date}
                 TimePickerDialog(c,{_,h,m->cal.set(Calendar.HOUR_OF_DAY,h);cal.set(Calendar.MINUTE,m);date=cal.timeInMillis},cal.get(Calendar.HOUR_OF_DAY),cal.get(Calendar.MINUTE),true).show()
             },modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.Schedule,null);Text(timeText(date))}
+            if(kind=="کلاس"){
+                Text("تکرار کلاس",fontWeight=FontWeight.Bold,color=ink)
+                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("بدون تکرار","هفتگی","ماهانه").forEach{v->FilterChip(selected=repeatMode==v,onClick={repeatMode=v},label={Text(v)})}}
+                if(repeatMode!="بدون تکرار"){
+                    OutlinedButton(onClick={
+                        val cal=Calendar.getInstance().apply{timeInMillis=repeatUntil}
+                        DatePickerDialog(c,{_,y,m,d->cal.set(y,m,d);repeatUntil=cal.timeInMillis},cal.get(Calendar.YEAR),cal.get(Calendar.MONTH),cal.get(Calendar.DAY_OF_MONTH)).show()
+                    },modifier=Modifier.fillMaxWidth()){Text("تکرار تا "+shortDate(repeatUntil))}
+                }
+            }
             if(kind=="امتحان"){
                 Text("سطح فعلی‌ات در این درس چطوره؟",fontWeight=FontWeight.Bold,color=ink)
                 Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("ضعیف","متوسط","خوب").forEach{v->FilterChip(selected=level==v,onClick={level=v},label={Text(v)})}}
-                Text(if(level=="ضعیف")"برایت ۵ جلسهٔ مرور تقویتی می‌چینم." else if(level=="متوسط")"برایت ۳ جلسهٔ مرور برنامه‌ریزی می‌کنم." else "یک جلسهٔ مرور نهایی در تقویم قرار می‌گیرد.",color=teal,style=MaterialTheme.typography.bodySmall)
+                Text(if(level=="ضعیف")"سه روز پایانی، هر روز سه نوبت مرور صبح، عصر و شب تنظیم می‌شود." else if(level=="متوسط")"دو روز پایانی، هر روز دو نوبت مرور تنظیم می‌شود." else "یک مرور نهایی در روز قبل امتحان تنظیم می‌شود.",color=teal,style=MaterialTheme.typography.bodySmall)
             }
             if(kind=="تکلیف")Text("یادآوری چندمرحله‌ای تا قبل از موعد انجام تکلیف فعال می‌شود.",color=teal,style=MaterialTheme.typography.bodySmall)
         }
-    },confirmButton={TextButton(onClick={if(title.isNotBlank()&&subject.isNotBlank())onSave(title.trim(),subject.trim(),kind,date,level)}){Text("ذخیره")}},dismissButton={TextButton(onClick=dismiss){Text("انصراف")}})
+    },confirmButton={TextButton(onClick={if(title.isNotBlank()&&subject.isNotBlank())onSave(title.trim(),subject.trim(),kind,date,level,repeatMode,repeatUntil)}){Text("ذخیره")}},dismissButton={TextButton(onClick=dismiss){Text("انصراف")}})
 }
 
 @Composable private fun FileInfoDialog(dismiss:()->Unit,onChoose:(String)->Unit){
