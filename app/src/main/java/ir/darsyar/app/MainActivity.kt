@@ -65,7 +65,16 @@ class MainActivity:ComponentActivity(){
         })
     }
     var pendingFileSubject by remember{mutableStateOf("")}
-    var pendingFileTopic by remember{mutableStateOf("")}
+    var selectedCourse by remember{mutableStateOf<String?>(null)}
+    var notes by remember {
+        val stored=try{JSONObject(prefs.getString("courseNotes","{}"))}catch(_:Exception){JSONObject()}
+        mutableStateOf((0 until stored.length()).associate{key->stored.names()?.optString(key).orEmpty() to stored.optString(stored.names()?.optString(key).orEmpty())})
+    }
+    fun saveNotes(){
+        val obj=JSONObject()
+        notes.forEach{(course,content)->obj.put(course,content)}
+        prefs.edit().putString("courseNotes",obj.toString()).apply()
+    }
     var files by remember {
         val a=readArray("files")
         mutableStateOf(List(a.length()){i->
@@ -86,7 +95,6 @@ class MainActivity:ComponentActivity(){
 
     var tab by remember{mutableIntStateOf(0)}
     var showAdd by remember{mutableStateOf(false)}
-    var showFileDialog by remember{mutableStateOf(false)}
     var calendarMode by remember{mutableStateOf("هفتگی")}
     var selectedDay by remember{mutableLongStateOf(dayStart(System.currentTimeMillis()))}
     var focusMinutes by remember{mutableIntStateOf(prefs.getInt("focusMinutes",25))}
@@ -123,13 +131,12 @@ class MainActivity:ComponentActivity(){
                 bottomBar={NavigationBar(containerColor=Color.White){
                     NavigationBarItem(tab==0,{tab=0},{Icon(Icons.Default.Home,null)},label={Text("خانه")})
                     NavigationBarItem(tab==1,{tab=1},{Icon(Icons.Default.CalendarMonth,null)},label={Text("تقویم")})
-                    NavigationBarItem(tab==2,{tab=2},{Icon(Icons.Default.FolderOpen,null)},label={Text("فایل‌ها")})
+                    NavigationBarItem(tab==2,{tab=2;selectedCourse=null},{Icon(Icons.Default.MenuBook,null)},label={Text("جزوه")})
                     NavigationBarItem(tab==3,{tab=3},{Icon(Icons.Default.Timer,null)},label={Text("تمرکز")})
                 }},
                 floatingActionButton={
                     when(tab){
                         0,1->FloatingActionButton(onClick={showAdd=true},containerColor=purple){Icon(Icons.Default.Add,"افزودن",tint=Color.White)}
-                        2->FloatingActionButton(onClick={showFileDialog=true},containerColor=purple){Icon(Icons.Default.AttachFile,"افزودن فایل",tint=Color.White)}
                     }
                 }
             ){padding->
@@ -142,10 +149,17 @@ class MainActivity:ComponentActivity(){
                         onMode={calendarMode=it},onDay={selectedDay=it},onAdd={showAdd=true},
                         onToggle={item->plans=plans.map{if(it.id==item.id)it.copy(done=!it.done)else it};savePlans()},
                         onDelete={item->plans=plans.filterNot{it.id==item.id};savePlans()})
-                    2->FilesScreen(files,plans,padding,
-                        onAdd={filePicker.launch(arrayOf("*/*"))},
-                        onOpen={f->try{val u=android.net.Uri.parse(f.uri);val i=Intent(Intent.ACTION_VIEW).setDataAndType(u,ctx.contentResolver.getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);ctx.startActivity(i)}catch(_:Exception){}},
-                        onDelete={f->files=files.filterNot{it.id==f.id};saveFiles()})
+                    2->{
+                        val openFile:(StudyFile)->Unit={f->try{val u=android.net.Uri.parse(f.uri);val i=Intent(Intent.ACTION_VIEW).setDataAndType(u,ctx.contentResolver.getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);ctx.startActivity(i)}catch(_:Exception){}}
+                        val course=selectedCourse
+                        if(course==null)CoursesScreen(files,plans,notes,padding,onOpenCourse={selectedCourse=it})
+                        else CourseNotebookScreen(course,files,notes[course].orEmpty(),padding,
+                            onBack={selectedCourse=null},
+                            onNoteChange={value->notes=notes+(course to value);saveNotes()},
+                            onAddAttachment={pendingFileSubject=course;filePicker.launch(arrayOf("*/*"))},
+                            onOpenFile=openFile,
+                            onDeleteFile={f->files=files.filterNot{it.id==f.id};saveFiles()})
+                    }
                     else->FocusScreen(padding,seconds,running,sessions,plans,focusMinutes,breakMinutes,focusIsBreak,focusTarget,
                         onTarget={focusTarget=it},
                         onFocusMinutes={focusMinutes=it;focusIsBreak=false;seconds=it*60;running=false;prefs.edit().putInt("focusMinutes",it).apply()},
@@ -252,15 +266,6 @@ class MainActivity:ComponentActivity(){
                     showAdd=false
                 }
             )
-            if(showFileDialog)FileInfoDialog(
-                dismiss={showFileDialog=false},
-                onChoose={subject,topic->
-                    pendingFileSubject=subject
-                    pendingFileTopic=topic
-                    showFileDialog=false
-                    filePicker.launch(arrayOf("*/*"))
-                }
-            )
         }
     }
 }
@@ -285,12 +290,12 @@ class MainActivity:ComponentActivity(){
                 }
             }
         }
-        item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){StatBox("برنامه‌ها",plans.size.toString(),Modifier.weight(1f));StatBox("باقی‌مانده",upcoming.size.toString(),Modifier.weight(1f));StatBox("فایل‌ها",files.size.toString(),Modifier.weight(1f))}}
+        item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){StatBox("برنامه‌ها",plans.size.toString(),Modifier.weight(1f));StatBox("باقی‌مانده",upcoming.size.toString(),Modifier.weight(1f));StatBox("جزوه‌ها",files.size.toString(),Modifier.weight(1f))}}
         item{Row(verticalAlignment=Alignment.CenterVertically){Text("کارهای من",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold,color=ink,modifier=Modifier.weight(1f));TextButton(onClick=onAdd){Text("افزودن +")}}}
         if(upcoming.isEmpty())item{EmptyBox("برنامه‌ای برای انجام نداری 🌿","از تقویم یا دکمهٔ + برنامهٔ تازه بساز.")}
         items(upcoming.take(30),key={it.id}){item->PlanCard(item,onToggle,onDelete)}
-        item{Text("فایل‌های درسی",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,color=ink)}
-        if(files.isEmpty())item{Text("هنوز فایلی اضافه نکردی؛ جزوه‌ها و عکس‌ها را در بخش فایل‌ها نگه دار.",color=muted,style=MaterialTheme.typography.bodySmall)}
+        item{Text("جزوه‌های درسی",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,color=ink)}
+        if(files.isEmpty())item{Text("برای هر درس وارد بخش جزوه شو و نوشته‌ها، عکس‌ها و فایل‌ها را همان‌جا نگه دار.",color=muted,style=MaterialTheme.typography.bodySmall)}
         items(files.take(3),key={it.id}){f->Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(14.dp)){Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.InsertDriveFile,null,tint=purple);Spacer(Modifier.width(8.dp));Text(f.name,maxLines=1,overflow=TextOverflow.Ellipsis,color=ink)}}}
     }
 }
@@ -367,23 +372,102 @@ class MainActivity:ComponentActivity(){
     }
 }
 
-@Composable private fun FilesScreen(files:List<StudyFile>,plans:List<PlanItem>,padding:PaddingValues,onAdd:()->Unit,onOpen:(StudyFile)->Unit,onDelete:(StudyFile)->Unit){
+@Composable private fun CoursesScreen(
+    files:List<StudyFile>,plans:List<PlanItem>,notes:Map<String,String>,padding:PaddingValues,
+    onOpenCourse:(String)->Unit
+){
+    val subjects=(plans.map{it.subject}+files.map{it.subject}+notes.keys).filter{it.isNotBlank()}.distinct().sorted()
     LazyColumn(Modifier.fillMaxSize().padding(padding),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        item{Text("کتابخانهٔ فایل‌های درسی 📂",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.ExtraBold,color=ink);Text("جزوه، PDF، عکس و فایل‌های کلاس را یک‌جا نگه دار.",color=muted)}
-        item{Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFE9E8FF)),shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth().clickable{onAdd()}){Column(Modifier.fillMaxWidth().padding(22.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.CloudUpload,null,tint=purple,modifier=Modifier.size(36.dp));Text("افزودن جزوه یا فایل",fontWeight=FontWeight.Bold,color=ink);Text("انتخاب از حافظهٔ گوشی",color=muted,style=MaterialTheme.typography.labelSmall)}}}
-        if(files.isEmpty())item{EmptyBox("کتابخانه خالی است","با دکمهٔ بالا اولین فایل درسی‌ات را اضافه کن.")}
-        val subjects=(plans.map{it.subject}+files.map{it.subject}).filter{it.isNotBlank()}.distinct()
-        subjects.forEach{course->
-            item{Text("📚 "+course,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.ExtraBold,color=ink)}
-            val courseFiles=files.filter{it.subject==course}
-            if(courseFiles.isEmpty())item{Text("هنوز جزوه یا پیوستی برای این درس ثبت نشده است.",color=muted,style=MaterialTheme.typography.bodySmall)}
-            items(courseFiles,key={it.id}){f->
-                Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(17.dp)){
-                    Row(Modifier.fillMaxWidth().clickable{onOpen(f)}.padding(14.dp),verticalAlignment=Alignment.CenterVertically){
-                        Icon(Icons.Default.InsertDriveFile,null,tint=purple,modifier=Modifier.size(30.dp));Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)){Text(f.name,fontWeight=FontWeight.Bold,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis);Text((f.topic.ifBlank{"پیوست درس"})+" · "+course,color=muted,style=MaterialTheme.typography.labelSmall)}
-                        IconButton(onClick={onDelete(f)}){Icon(Icons.Default.DeleteOutline,"حذف",tint=muted)}
+        item{
+            Text("جزوه‌های من 📚",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.ExtraBold,color=ink)
+            Text("هر درس اتاق مخصوص خودش را دارد؛ نوشته‌ها، عکس‌ها و فایل‌ها کنار هم می‌مانند.",color=muted)
+        }
+        if(subjects.isEmpty())item{EmptyBox("هنوز درسی اضافه نکردی","اول از تقویم یک برنامه با نام درس بساز؛ بعد از اینجا وارد جزوهٔ همان درس شو.")}
+        items(subjects,key={it}){course->
+            val attachmentCount=files.count{it.subject==course}
+            val hasNote=notes[course].orEmpty().isNotBlank()
+            Card(
+                colors=CardDefaults.cardColors(containerColor=Color.White),
+                shape=RoundedCornerShape(20.dp),
+                modifier=Modifier.fillMaxWidth().clickable{onOpenCourse(course)}
+            ){
+                Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
+                    Box(Modifier.size(52.dp).background(Color(0xFFECEBFF),RoundedCornerShape(16.dp)),contentAlignment=Alignment.Center){
+                        Icon(Icons.Default.MenuBook,null,tint=purple,modifier=Modifier.size(28.dp))
                     }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)){
+                        Text(course,fontWeight=FontWeight.ExtraBold,color=ink,style=MaterialTheme.typography.titleMedium)
+                        Text((if(hasNote)"جزوهٔ تایپ‌شده دارد" else "هنوز جزوه‌ای نوشته نشده") + " · " + attachmentCount + " پیوست",color=muted,style=MaterialTheme.typography.labelSmall)
+                    }
+                    Icon(Icons.Default.ChevronLeft,null,tint=purple)
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun CourseNotebookScreen(
+    course:String,files:List<StudyFile>,notes:Map<String,String>,noteText:String,padding:PaddingValues,
+    onBack:()->Unit,onNoteChange:(String)->Unit,onAddAttachment:()->Unit,
+    onOpenFile:(StudyFile)->Unit,onDeleteFile:(StudyFile)->Unit
+){
+    val courseFiles=files.filter{it.subject==course}
+    LazyColumn(Modifier.fillMaxSize().padding(padding),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        item{
+            Row(verticalAlignment=Alignment.CenterVertically){
+                IconButton(onClick=onBack){Icon(Icons.Default.ArrowForward,null,tint=purple)}
+                Column(Modifier.weight(1f)){
+                    Text(course,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.ExtraBold,color=ink)
+                    Text("فضای اختصاصی این درس",color=muted,style=MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        item{
+            Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFECEBFF)),shape=RoundedCornerShape(20.dp)){
+                Column(Modifier.fillMaxWidth().padding(16.dp)){
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Icon(Icons.Default.EditNote,null,tint=purple,modifier=Modifier.size(26.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("جزوهٔ تایپی",fontWeight=FontWeight.ExtraBold,color=ink,style=MaterialTheme.typography.titleMedium)
+                    }
+                    Text("هر چیزی از این درس لازم داری اینجا بنویس؛ متن به‌صورت خودکار روی گوشی ذخیره می‌شود.",color=muted,style=MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value=noteText,
+                        onValueChange=onNoteChange,
+                        modifier=Modifier.fillMaxWidth(),
+                        minLines=9,
+                        placeholder={Text("عنوان مبحث، نکته‌های مهم، فرمول‌ها و خلاصهٔ درس را اینجا تایپ کن...")},
+                        shape=RoundedCornerShape(14.dp)
+                    )
+                    Text(if(noteText.isBlank())"هنوز چیزی ننوشتی" else noteText.length.toString()+" نویسه ذخیره‌شده",color=teal,style=MaterialTheme.typography.labelSmall,modifier=Modifier.align(Alignment.End))
+                }
+            }
+        }
+        item{
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Column(Modifier.weight(1f)){
+                    Text("فایل‌ها و عکس‌های درس",fontWeight=FontWeight.ExtraBold,color=ink,style=MaterialTheme.typography.titleMedium)
+                    Text("PDF، تصویر جزوه، اسلاید و فایل‌های مرتبط",color=muted,style=MaterialTheme.typography.labelSmall)
+                }
+                Button(onClick=onAddAttachment,shape=RoundedCornerShape(12.dp)){
+                    Icon(Icons.Default.Add,null)
+                    Text("افزودن")
+                }
+            }
+        }
+        if(courseFiles.isEmpty())item{EmptyBox("هنوز پیوستی نداری","از دکمهٔ افزودن برای انتخاب عکس یا فایل از گوشی استفاده کن.")}
+        items(courseFiles,key={it.id}){file->
+            Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)){
+                Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){
+                    Icon(Icons.Default.InsertDriveFile,null,tint=purple,modifier=Modifier.size(30.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f).clickable{onOpenFile(file)}){
+                        Text(file.name,fontWeight=FontWeight.Bold,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Text(file.topic.ifBlank{"پیوست درس"}+" · برای باز کردن لمس کن",color=muted,style=MaterialTheme.typography.labelSmall)
+                    }
+                    IconButton(onClick={onDeleteFile(file)}){Icon(Icons.Default.DeleteOutline,"حذف",tint=muted)}
                 }
             }
         }
@@ -518,26 +602,3 @@ class MainActivity:ComponentActivity(){
 
 private fun dayStart(t:Long):Long=Calendar.getInstance().apply{timeInMillis=t;set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)}.timeInMillis
 private fun addDays(t:Long,n:Int)=Calendar.getInstance().apply{timeInMillis=t;add(Calendar.DAY_OF_MONTH,n)}.timeInMillis
-private fun shortDate(t:Long)=SimpleDateFormat("yyyy/MM/dd",Locale("fa")).format(Date(t))
-private fun monthTitle(t:Long)=SimpleDateFormat("MMMM yyyy",Locale("fa")).format(Date(t))
-private fun timeText(t:Long)=SimpleDateFormat("HH:mm",Locale.US).format(Date(t))
-
-private fun scheduleSingle(ctx:android.content.Context,item:PlanItem,message:String){
-    val delay=(item.date-System.currentTimeMillis()).coerceAtLeast(0)
-    val data=Data.Builder().putString("title",item.title).putString("subject",item.subject).putString("message",message).build()
-    val req=OneTimeWorkRequestBuilder<ReminderWorker>().setInputData(data).setInitialDelay(delay,TimeUnit.MILLISECONDS).build()
-    WorkManager.getInstance(ctx).enqueueUniqueWork("darsyar-"+item.id,ExistingWorkPolicy.REPLACE,req)
-}
-private fun scheduleReminders(ctx:android.content.Context,item:PlanItem){
-    val now=System.currentTimeMillis()
-    val offsets=when(item.kind){"امتحان"->listOf(7L,3L,1L);"تکلیف"->listOf(2L,1L,0L);else->listOf(0L)}
-    offsets.forEachIndexed{index,days->
-        val target=if(item.kind=="تکلیف"&&days==0L)item.date-TimeUnit.HOURS.toMillis(3) else item.date-TimeUnit.DAYS.toMillis(days)
-        if(target>now+TimeUnit.MINUTES.toMillis(1)){
-            val message=when(item.kind){"امتحان"->"یادآوری مطالعه: "+item.subject+" · "+listOf("یک هفته مانده","سه روز مانده","فردا امتحان داری")[index.coerceAtMost(2)];"تکلیف"->"برای انجام تکلیف "+item.title+" فرصت را از دست نده";else->"یادآوری برنامهٔ کلاسی"}
-            val data=Data.Builder().putString("title",item.title).putString("subject",item.subject).putString("message",message).build()
-            val req=OneTimeWorkRequestBuilder<ReminderWorker>().setInputData(data).setInitialDelay(target-now,TimeUnit.MILLISECONDS).build()
-            WorkManager.getInstance(ctx).enqueueUniqueWork("darsyar-"+item.id+"-"+index,ExistingWorkPolicy.REPLACE,req)
-        }
-    }
-}
