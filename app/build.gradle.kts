@@ -15,11 +15,23 @@ android {
         applicationId = "ir.darsyar.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
     }
     buildFeatures { compose = true }
 }
+val createLauncherIcon by tasks.registering {
+    val encoded = layout.projectDirectory.file("src/main/icon/ic_launcher.webp.b64")
+    val output = layout.projectDirectory.file("src/main/res/mipmap-xxxhdpi/ic_launcher.webp")
+    inputs.file(encoded)
+    outputs.file(output)
+    doLast {
+        output.asFile.parentFile.mkdirs()
+        output.asFile.writeBytes(java.util.Base64.getDecoder().decode(encoded.asFile.readText().trim()))
+    }
+}
+tasks.named("preBuild").configure { dependsOn(createLauncherIcon) }
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
