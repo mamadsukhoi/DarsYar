@@ -150,7 +150,7 @@ class MainActivity:ComponentActivity(){
                         onFocusMinutes={focusMinutes=it;focusIsBreak=false;seconds=it*60;running=false;prefs.edit().putInt("focusMinutes",it).apply()},
                         onBreakMinutes={breakMinutes=it;prefs.edit().putInt("breakMinutes",it).apply()},
                         onToggle={running=!running},onReset={running=false;seconds=(if(focusIsBreak)breakMinutes else focusMinutes)*60},
-                        onFinish={running=false;sessions++;prefs.edit().putInt("sessions",sessions).apply();focusIsBreak=!focusIsBreak;seconds=(if(!focusIsBreak)breakMinutes else focusMinutes)*60},
+                        onFinish={running=false;sessions++;prefs.edit().putInt("sessions",sessions).apply();if(focusTarget.isNotBlank()){val chosen=plans.firstOrNull{focusTarget==it.subject+" · "+it.title};if(chosen!=null){plans=plans.map{if(it.id==chosen.id)it.copy(done=true)else it};savePlans()}};focusIsBreak=!focusIsBreak;seconds=(if(!focusIsBreak)breakMinutes else focusMinutes)*60},
                         onResetSessions={sessions=0;prefs.edit().putInt("sessions",0).apply()})
                 }
             }
@@ -278,10 +278,10 @@ class MainActivity:ComponentActivity(){
         item{
             LazyVerticalGrid(columns=GridCells.Fixed(7),modifier=Modifier.fillMaxWidth().height(if(mode=="هفتگی")66.dp else 270.dp),userScrollEnabled=false){
                 gridItems(days){day->
-                    val d=dayStart(day);val countDay=plans.count{dayStart(it.date)==d};val chosen=d==dayStart(selected)
-                    Column(Modifier.padding(2.dp).background(if(chosen)purple else Color.White,RoundedCornerShape(10.dp)).clickable{onDay(d)}.padding(vertical=7.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                        Text(Calendar.getInstance().apply{timeInMillis=day}.get(Calendar.DAY_OF_MONTH).toString(),color=if(chosen)Color.White else ink,fontWeight=if(chosen)FontWeight.Bold else FontWeight.Normal)
-                        Row(horizontalArrangement=Arrangement.spacedBy(2.dp)){repeat(countDay.coerceAtMost(3)){Box(Modifier.size(4.dp).background(if(chosen)Color.White else teal,CircleShape))}}
+                    val d=dayStart(day);val dayPlans=plans.filter{dayStart(it.date)==d};val countDay=dayPlans.size;val chosen=d==dayStart(selected);val past=d<dayStart(System.currentTimeMillis())
+                    Column(Modifier.padding(2.dp).background(if(chosen)purple else Color.White.copy(alpha=if(past)0.5f else 1f),RoundedCornerShape(10.dp)).clickable{onDay(d)}.padding(vertical=7.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                        Text(Calendar.getInstance().apply{timeInMillis=day}.get(Calendar.DAY_OF_MONTH).toString(),color=if(chosen)Color.White else ink.copy(alpha=if(past)0.45f else 1f),fontWeight=if(chosen)FontWeight.Bold else FontWeight.Normal)
+                        Row(horizontalArrangement=Arrangement.spacedBy(2.dp)){dayPlans.take(3).forEach{p->Box(Modifier.size(5.dp).background(if(chosen)Color.White else when(p.kind){"کلاس"->Color(0xFF3788D8);"امتحان"->Color(0xFF9A63D7);"تکلیف"->orange;else->teal}.copy(alpha=if(p.done||past)0.3f else 1f),CircleShape))}}
                     }
                 }
             }
@@ -289,6 +289,7 @@ class MainActivity:ComponentActivity(){
         item{
             Row(verticalAlignment=Alignment.CenterVertically){Text("برنامه‌های "+shortDate(selected),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.ExtraBold,color=ink,modifier=Modifier.weight(1f));TextButton(onClick=onAdd){Icon(Icons.Default.Add,null);Text("افزودن")}}
         }
+        item{Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){Text("● کلاس",color=Color(0xFF3788D8),style=MaterialTheme.typography.labelSmall);Text("● تکلیف",color=orange,style=MaterialTheme.typography.labelSmall);Text("● امتحان",color=Color(0xFF9A63D7),style=MaterialTheme.typography.labelSmall)}}
         if(selectedItems.isEmpty())item{EmptyBox("این روز برنامه‌ای نداری","برای این روز کلاس، امتحان یا تکلیف اضافه کن.")}
         items(selectedItems,key={it.id}){PlanCard(it,onToggle,onDelete)}
     }
@@ -315,7 +316,19 @@ class MainActivity:ComponentActivity(){
         item{Text("کتابخانهٔ فایل‌های درسی 📂",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.ExtraBold,color=ink);Text("جزوه، PDF، عکس و فایل‌های کلاس را یک‌جا نگه دار.",color=muted)}
         item{Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFE9E8FF)),shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth().clickable{onAdd()}){Column(Modifier.fillMaxWidth().padding(22.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.CloudUpload,null,tint=purple,modifier=Modifier.size(36.dp));Text("افزودن جزوه یا فایل",fontWeight=FontWeight.Bold,color=ink);Text("انتخاب از حافظهٔ گوشی",color=muted,style=MaterialTheme.typography.labelSmall)}}}
         if(files.isEmpty())item{EmptyBox("کتابخانه خالی است","با دکمهٔ بالا اولین فایل درسی‌ات را اضافه کن.")}
-        items(files,key={it.id}){f->Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(17.dp)){Row(Modifier.fillMaxWidth().clickable{onOpen(f)}.padding(14.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.InsertDriveFile,null,tint=purple,modifier=Modifier.size(30.dp));Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(f.name,fontWeight=FontWeight.Bold,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis);Text(f.subject.ifBlank{"فایل درسی"},color=muted,style=MaterialTheme.typography.labelSmall)};IconButton(onClick={onDelete(f)}){Icon(Icons.Default.DeleteOutline,"حذف",tint=muted)}}}}
+        val subjects=files.map{it.subject.ifBlank{"بدون درس مشخص"}}.distinct()
+        subjects.forEach{course->
+            item{Text("📚 "+course,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.ExtraBold,color=ink)}
+            items(files.filter{(it.subject.ifBlank{"بدون درس مشخص"})==course},key={it.id}){f->
+                Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(17.dp)){
+                    Row(Modifier.fillMaxWidth().clickable{onOpen(f)}.padding(14.dp),verticalAlignment=Alignment.CenterVertically){
+                        Icon(Icons.Default.InsertDriveFile,null,tint=purple,modifier=Modifier.size(30.dp));Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)){Text(f.name,fontWeight=FontWeight.Bold,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis);Text("جزوه و پیوست درس "+course,color=muted,style=MaterialTheme.typography.labelSmall)}
+                        IconButton(onClick={onDelete(f)}){Icon(Icons.Default.DeleteOutline,"حذف",tint=muted)}
+                    }
+                }
+            }
+        }
     }
 }
 
