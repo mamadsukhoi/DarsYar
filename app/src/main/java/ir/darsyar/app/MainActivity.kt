@@ -65,6 +65,7 @@ class MainActivity:ComponentActivity(){
         })
     }
     var pendingFileSubject by remember{mutableStateOf("")}
+    var pendingFileTopic by remember{mutableStateOf("")}
     var selectedCourse by remember{mutableStateOf<String?>(null)}
     var notes by remember {
         val stored=try{JSONObject(prefs.getString("courseNotes","{}"))}catch(_:Exception){JSONObject()}
@@ -558,47 +559,3 @@ class MainActivity:ComponentActivity(){
             }
             if(kind=="امتحان"){
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Checkbox(checked=manualBoost,onCheckedChange={manualBoost=it})
-                    Text("خودم برنامهٔ جلسات تقویتی را تعیین می‌کنم",fontWeight=FontWeight.Bold,color=ink)
-                }
-                if(!manualBoost){
-                    Text("سطح فعلی‌ات در این درس چطوره؟",fontWeight=FontWeight.Bold,color=ink)
-                    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("ضعیف","متوسط","خوب").forEach{v->FilterChip(selected=level==v,onClick={level=v},label={Text(v)})}}
-                    Text("بر اساس سطح درس، تعداد جلسات پیشنهادی تنظیم می‌شود؛ زمان هر جلسه را هم خودت انتخاب کن.",color=teal,style=MaterialTheme.typography.bodySmall)
-                }else{
-                    Text("انتخاب سطح فعلی غیرفعال است؛ تعداد جلسات را مشخص کن.",color=muted,style=MaterialTheme.typography.bodySmall)
-                }
-                Text("مدت هر جلسهٔ تمرین",fontWeight=FontWeight.Bold,color=ink)
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    IconButton(onClick={practiceMinutes=(practiceMinutes-15).coerceAtLeast(15)}){Icon(Icons.Default.Remove,null)}
-                    Text("$practiceMinutes دقیقه",fontWeight=FontWeight.Bold)
-                    IconButton(onClick={practiceMinutes=(practiceMinutes+15).coerceAtMost(180)}){Icon(Icons.Default.Add,null)}
-                }
-                if(manualBoost){
-                    Text("تعداد جلسات در هر بازه",fontWeight=FontWeight.Bold,color=ink)
-                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        IconButton(onClick={boostFrequency=(boostFrequency-1).coerceAtLeast(1)}){Icon(Icons.Default.Remove,null)}
-                        Text("$boostFrequency جلسه",fontWeight=FontWeight.Bold)
-                        IconButton(onClick={boostFrequency=(boostFrequency+1).coerceAtMost(if(boostPeriod=="هفته")7 else 30)}){Icon(Icons.Default.Add,null)}
-                        FilterChip(selected=boostPeriod=="هفته",onClick={boostPeriod="هفته";boostFrequency=boostFrequency.coerceAtMost(7)},label={Text("در هفته")})
-                        FilterChip(selected=boostPeriod=="ماه",onClick={boostPeriod="ماه";boostFrequency=boostFrequency.coerceAtMost(30)},label={Text("در ماه")})
-                    }
-                    Text("مثلاً ۳ جلسه در هفته یا ۱۰ جلسه در ماه. زمان‌ها با برنامه‌های دیگر تداخل نخواهند داشت.",color=teal,style=MaterialTheme.typography.bodySmall)
-                }
-            }
-            if(kind=="تکلیف")Text("یادآوری چندمرحله‌ای تا قبل از موعد انجام تکلیف فعال می‌شود.",color=teal,style=MaterialTheme.typography.bodySmall)
-        }
-    },confirmButton={TextButton(onClick={if(title.isNotBlank()&&subject.isNotBlank())onSave(title.trim(),subject.trim(),kind,date,level,repeatMode,repeatUntil,manualBoost,practiceMinutes,boostFrequency,boostPeriod)}){Text("ذخیره")}},dismissButton={TextButton(onClick=dismiss){Text("انصراف")}})
-}
-
-@Composable private fun FileInfoDialog(dismiss:()->Unit,onChoose:(String,String)->Unit){
-    var subject by remember{mutableStateOf("")}
-    var topic by remember{mutableStateOf("")}
-    AlertDialog(onDismissRequest=dismiss,title={Text("افزودن فایل به درس")},text={Column{Text("اول درس و موضوع جزوه را مشخص کن؛ سپس فایل یا عکس را انتخاب کن.");OutlinedTextField(subject,{subject=it},label={Text("نام درس")},singleLine=true);OutlinedTextField(topic,{topic=it},label={Text("موضوع / فصل / جلسه")},singleLine=true)}},confirmButton={TextButton(onClick={onChoose(subject,topic)}){Text("انتخاب فایل")}},dismissButton={TextButton(onClick=dismiss){Text("انصراف")}})
-}
-
-@Composable private fun StatBox(label:String,value:String,modifier:Modifier){Card(modifier,colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)){Column(Modifier.padding(10.dp).fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.AutoGraph,null,tint=purple);Text(value,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold,color=ink);Text(label,style=MaterialTheme.typography.labelSmall,color=muted)}}}
-@Composable private fun EmptyBox(title:String,sub:String){Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(20.dp)){Column(Modifier.fillMaxWidth().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.AutoAwesome,null,tint=purple,modifier=Modifier.size(32.dp));Text(title,fontWeight=FontWeight.Bold,color=ink);Text(sub,color=muted,style=MaterialTheme.typography.bodySmall)}}}
-
-private fun dayStart(t:Long):Long=Calendar.getInstance().apply{timeInMillis=t;set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)}.timeInMillis
-private fun addDays(t:Long,n:Int)=Calendar.getInstance().apply{timeInMillis=t;add(Calendar.DAY_OF_MONTH,n)}.timeInMillis
