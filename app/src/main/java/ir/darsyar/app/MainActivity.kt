@@ -64,6 +64,7 @@ class MainActivity:ComponentActivity(){
             PlanItem(o.optString("id"),o.optString("title"),o.optString("subject"),o.optString("kind"),o.optLong("date"),o.optBoolean("done"),o.optString("level","متوسط"),o.optBoolean("generated"))
         })
     }
+    var pendingFileSubject by remember{mutableStateOf("")}
     var files by remember {
         val a=readArray("files")
         mutableStateOf(List(a.length()){i->
@@ -94,7 +95,7 @@ class MainActivity:ComponentActivity(){
         uris.forEach{uri->
             try{ctx.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)}catch(_:Exception){}
             val name=uri.lastPathSegment?.substringAfterLast('/')?.takeIf{it.isNotBlank()}?: "فایل درسی"
-            files=files+StudyFile(UUID.randomUUID().toString(),name,"",uri.toString())
+            files=files+StudyFile(UUID.randomUUID().toString(),name,pendingFileSubject,uri.toString())
         }
         saveFiles()
     }
@@ -171,6 +172,7 @@ class MainActivity:ComponentActivity(){
             if(showFileDialog)FileInfoDialog(
                 dismiss={showFileDialog=false},
                 onChoose={subject->
+                    pendingFileSubject=subject
                     showFileDialog=false
                     filePicker.launch(arrayOf("*/*"))
                 }
