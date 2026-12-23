@@ -40,7 +40,7 @@ private data class PlanItem(
     val id:String, val title:String, val subject:String, val kind:String,
     val date:Long, val done:Boolean=false, val level:String="متوسط", val generated:Boolean=false
 )
-private data class StudyFile(val id:String,val name:String,val subject:String,val uri:String)
+private data class StudyFile(val id:String,val name:String,val subject:String,val uri:String,val topic:String="")
 private val purple=Color(0xFF5C54CF)
 private val ink=Color(0xFF202343)
 private val muted=Color(0xFF8589A5)
@@ -65,11 +65,12 @@ class MainActivity:ComponentActivity(){
         })
     }
     var pendingFileSubject by remember{mutableStateOf("")}
+    var pendingFileTopic by remember{mutableStateOf("")}
     var files by remember {
         val a=readArray("files")
         mutableStateOf(List(a.length()){i->
             val o=a.optJSONObject(i)?:JSONObject()
-            StudyFile(o.optString("id"),o.optString("name"),o.optString("subject"),o.optString("uri"))
+            StudyFile(o.optString("id"),o.optString("name"),o.optString("subject"),o.optString("uri"),o.optString("topic"))
         })
     }
     fun savePlans(){
@@ -79,7 +80,7 @@ class MainActivity:ComponentActivity(){
     }
     fun saveFiles(){
         val a=JSONArray()
-        files.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("subject",it.subject).put("uri",it.uri))}
+        files.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("subject",it.subject).put("uri",it.uri).put("topic",it.topic))}
         prefs.edit().putString("files",a.toString()).apply()
     }
 
@@ -99,7 +100,7 @@ class MainActivity:ComponentActivity(){
         uris.forEach{uri->
             try{ctx.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)}catch(_:Exception){}
             val name=uri.lastPathSegment?.substringAfterLast('/')?.takeIf{it.isNotBlank()}?: "فایل درسی"
-            files=files+StudyFile(UUID.randomUUID().toString(),name,pendingFileSubject,uri.toString())
+            files=files+StudyFile(UUID.randomUUID().toString(),name,pendingFileSubject,uri.toString(),pendingFileTopic)
         }
         saveFiles()
     }
@@ -141,7 +142,7 @@ class MainActivity:ComponentActivity(){
                         onMode={calendarMode=it},onDay={selectedDay=it},onAdd={showAdd=true},
                         onToggle={item->plans=plans.map{if(it.id==item.id)it.copy(done=!it.done)else it};savePlans()},
                         onDelete={item->plans=plans.filterNot{it.id==item.id};savePlans()})
-                    2->FilesScreen(files,padding,
+                    2->FilesScreen(files,plans,padding,
                         onAdd={filePicker.launch(arrayOf("*/*"))},
                         onOpen={f->try{val u=android.net.Uri.parse(f.uri);val i=Intent(Intent.ACTION_VIEW).setDataAndType(u,ctx.contentResolver.getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);ctx.startActivity(i)}catch(_:Exception){}},
                         onDelete={f->files=files.filterNot{it.id==f.id};saveFiles()})
@@ -200,8 +201,9 @@ class MainActivity:ComponentActivity(){
             )
             if(showFileDialog)FileInfoDialog(
                 dismiss={showFileDialog=false},
-                onChoose={subject->
+                onChoose={subject,topic->
                     pendingFileSubject=subject
+                    pendingFileTopic=topic
                     showFileDialog=false
                     filePicker.launch(arrayOf("*/*"))
                 }
@@ -311,19 +313,21 @@ class MainActivity:ComponentActivity(){
     }
 }
 
-@Composable private fun FilesScreen(files:List<StudyFile>,padding:PaddingValues,onAdd:()->Unit,onOpen:(StudyFile)->Unit,onDelete:(StudyFile)->Unit){
+@Composable private fun FilesScreen(files:List<StudyFile>,plans:List<PlanItem>,padding:PaddingValues,onAdd:()->Unit,onOpen:(StudyFile)->Unit,onDelete:(StudyFile)->Unit){
     LazyColumn(Modifier.fillMaxSize().padding(padding),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item{Text("کتابخانهٔ فایل‌های درسی 📂",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.ExtraBold,color=ink);Text("جزوه، PDF، عکس و فایل‌های کلاس را یک‌جا نگه دار.",color=muted)}
         item{Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFE9E8FF)),shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth().clickable{onAdd()}){Column(Modifier.fillMaxWidth().padding(22.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.CloudUpload,null,tint=purple,modifier=Modifier.size(36.dp));Text("افزودن جزوه یا فایل",fontWeight=FontWeight.Bold,color=ink);Text("انتخاب از حافظهٔ گوشی",color=muted,style=MaterialTheme.typography.labelSmall)}}}
         if(files.isEmpty())item{EmptyBox("کتابخانه خالی است","با دکمهٔ بالا اولین فایل درسی‌ات را اضافه کن.")}
-        val subjects=files.map{it.subject.ifBlank{"بدون درس مشخص"}}.distinct()
+        val subjects=(plans.map{it.subject}+files.map{it.subject}).filter{it.isNotBlank()}.distinct()
         subjects.forEach{course->
             item{Text("📚 "+course,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.ExtraBold,color=ink)}
-            items(files.filter{(it.subject.ifBlank{"بدون درس مشخص"})==course},key={it.id}){f->
+            val courseFiles=files.filter{it.subject==course}
+            if(courseFiles.isEmpty())item{Text("هنوز جزوه یا پیوستی برای این درس ثبت نشده است.",color=muted,style=MaterialTheme.typography.bodySmall)}
+            items(courseFiles,key={it.id}){f->
                 Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(17.dp)){
                     Row(Modifier.fillMaxWidth().clickable{onOpen(f)}.padding(14.dp),verticalAlignment=Alignment.CenterVertically){
                         Icon(Icons.Default.InsertDriveFile,null,tint=purple,modifier=Modifier.size(30.dp));Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)){Text(f.name,fontWeight=FontWeight.Bold,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis);Text("جزوه و پیوست درس "+course,color=muted,style=MaterialTheme.typography.labelSmall)}
+                        Column(Modifier.weight(1f)){Text(f.name,fontWeight=FontWeight.Bold,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis);Text((f.topic.ifBlank{"پیوست درس"})+" · "+course,color=muted,style=MaterialTheme.typography.labelSmall)}
                         IconButton(onClick={onDelete(f)}){Icon(Icons.Default.DeleteOutline,"حذف",tint=muted)}
                     }
                 }
@@ -420,9 +424,10 @@ class MainActivity:ComponentActivity(){
     },confirmButton={TextButton(onClick={if(title.isNotBlank()&&subject.isNotBlank())onSave(title.trim(),subject.trim(),kind,date,level,repeatMode,repeatUntil)}){Text("ذخیره")}},dismissButton={TextButton(onClick=dismiss){Text("انصراف")}})
 }
 
-@Composable private fun FileInfoDialog(dismiss:()->Unit,onChoose:(String)->Unit){
+@Composable private fun FileInfoDialog(dismiss:()->Unit,onChoose:(String,String)->Unit){
     var subject by remember{mutableStateOf("")}
-    AlertDialog(onDismissRequest=dismiss,title={Text("افزودن فایل درسی")},text={Column{Text("فایل‌ها از حافظهٔ گوشی انتخاب می‌شوند و در کتابخانهٔ درس‌یار فهرست خواهند شد.");OutlinedTextField(subject,{subject=it},label={Text("نام درس (اختیاری)")},singleLine=true)}},confirmButton={TextButton(onClick={onChoose(subject)}){Text("انتخاب فایل")}},dismissButton={TextButton(onClick=dismiss){Text("انصراف")}})
+    var topic by remember{mutableStateOf("")}
+    AlertDialog(onDismissRequest=dismiss,title={Text("افزودن فایل به درس")},text={Column{Text("اول درس و موضوع جزوه را مشخص کن؛ سپس فایل یا عکس را انتخاب کن.");OutlinedTextField(subject,{subject=it},label={Text("نام درس")},singleLine=true);OutlinedTextField(topic,{topic=it},label={Text("موضوع / فصل / جلسه")},singleLine=true)}},confirmButton={TextButton(onClick={onChoose(subject,topic)}){Text("انتخاب فایل")}},dismissButton={TextButton(onClick=dismiss){Text("انصراف")}})
 }
 
 @Composable private fun StatBox(label:String,value:String,modifier:Modifier){Card(modifier,colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)){Column(Modifier.padding(10.dp).fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.AutoGraph,null,tint=purple);Text(value,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold,color=ink);Text(label,style=MaterialTheme.typography.labelSmall,color=muted)}}}
