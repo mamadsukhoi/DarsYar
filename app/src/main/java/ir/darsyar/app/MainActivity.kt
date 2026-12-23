@@ -554,6 +554,7 @@ class MainActivity:ComponentActivity(){
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun PlanDialog(availableCourses:List<String>,dismiss:()->Unit,onSave:(String,String,String,Long,String,Long,Boolean,Int,Int,String,List<Int>)->Unit){
     val c=LocalContext.current
     var title by remember{mutableStateOf("")}
