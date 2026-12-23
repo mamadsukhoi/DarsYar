@@ -394,7 +394,7 @@ class MainActivity:ComponentActivity(){
         items(subjects,key={it}){course->
             val attachmentCount=files.count{it.subject==course}
             val hasNote=notes[course].orEmpty().isNotBlank()
-            Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth().clickable{onOpenCourse(course)}){
+            Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth()){
                 Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
                     Box(Modifier.size(52.dp).background(Color(0xFFECEBFF),RoundedCornerShape(16.dp)),contentAlignment=Alignment.Center){
                         Icon(Icons.Default.MenuBook,null,tint=purple,modifier=Modifier.size(28.dp))
@@ -404,7 +404,7 @@ class MainActivity:ComponentActivity(){
                         Text(course,fontWeight=FontWeight.ExtraBold,color=ink,style=MaterialTheme.typography.titleMedium)
                         Text((if(hasNote||attachmentCount>0)"جزوه و پیوست‌های این درس" else "برای ساخت جزوهٔ این درس لمس کن")+" · "+attachmentCount+" پیوست",color=muted,style=MaterialTheme.typography.labelSmall)
                     }
-                    Icon(Icons.Default.ChevronLeft,null,tint=purple)
+                    TextButton(onClick={onOpenCourse(course)}){Text(if(hasNote||attachmentCount>0)"باز کردن جزوه" else "ساخت جزوه")}
                 }
             }
         }
@@ -509,7 +509,7 @@ class MainActivity:ComponentActivity(){
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){Button(onClick=onToggle){Text(if(running)"مکث" else "شروع")};OutlinedButton(onClick=onReset){Text("صفر کردن تایمر")};OutlinedButton(onClick=onFinish){Text("پایان نوبت")}}
         Text("🔥 $sessions جلسه تمرین تا الان",color=purple,fontWeight=FontWeight.Bold,modifier=Modifier.padding(8.dp))
         TextButton(onClick=onResetSessions){Text("صفر کردن شمارندهٔ جلسات")}
-        Text("پایان هر نوبت به پیشرفت جلسات تمرکز اضافه می‌شود.",color=muted,style=MaterialTheme.typography.labelSmall)
+        Text("پایان هر نوبت به پیشرفت جلسات تمرین اضافه می‌شود.",color=muted,style=MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -527,7 +527,7 @@ class MainActivity:ComponentActivity(){
     var practiceMinutes by remember{mutableIntStateOf(45)}
     var boostFrequency by remember{mutableIntStateOf(3)}
     var boostPeriod by remember{mutableStateOf("هفته")}
-    val selectedDays=remember{mutableStateListOf(Calendar.SATURDAY,Calendar.MONDAY)}
+    val selectedDays=remember{mutableStateListOf<Int>()}
     val dayOptions=listOf(Calendar.SATURDAY to "شنبه",Calendar.SUNDAY to "یکشنبه",Calendar.MONDAY to "دوشنبه",Calendar.TUESDAY to "سه‌شنبه",Calendar.WEDNESDAY to "چهارشنبه",Calendar.THURSDAY to "پنجشنبه",Calendar.FRIDAY to "جمعه")
     AlertDialog(onDismissRequest=dismiss,title={Text("افزودن به برنامه 📅")},text={
         Column(verticalArrangement=Arrangement.spacedBy(9.dp)){
