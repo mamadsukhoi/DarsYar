@@ -69,7 +69,8 @@ class MainActivity:ComponentActivity(){
     var selectedCourse by remember{mutableStateOf<String?>(null)}
     var notes by remember {
         val stored=try{JSONObject(prefs.getString("courseNotes","{}"))}catch(_:Exception){JSONObject()}
-        mutableStateOf((0 until stored.length()).associate{key->stored.names()?.optString(key).orEmpty() to stored.optString(stored.names()?.optString(key).orEmpty())})
+        val keys=stored.names()
+        mutableStateOf((0 until (keys?.length() ?: 0)).associate{index->val key=keys?.optString(index).orEmpty();key to stored.optString(key)})
     }
     fun saveNotes(){
         val obj=JSONObject()
@@ -157,7 +158,7 @@ class MainActivity:ComponentActivity(){
                         else CourseNotebookScreen(course,files,notes[course].orEmpty(),padding,
                             onBack={selectedCourse=null},
                             onNoteChange={value->notes=notes+(course to value);saveNotes()},
-                            onAddAttachment={pendingFileSubject=course;filePicker.launch(arrayOf("*/*"))},
+                            onAddAttachment={pendingFileSubject=course;pendingFileTopic="";filePicker.launch(arrayOf("*/*"))},
                             onOpenFile=openFile,
                             onDeleteFile={f->files=files.filterNot{it.id==f.id};saveFiles()})
                     }
@@ -291,7 +292,7 @@ class MainActivity:ComponentActivity(){
                 }
             }
         }
-        item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){StatBox("برنامه‌ها",plans.size.toString(),Modifier.weight(1f));StatBox("باقی‌مانده",upcoming.size.toString(),Modifier.weight(1f));StatBox("جزوه‌ها",files.size.toString(),Modifier.weight(1f))}}
+        item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){StatBox("برنامه‌ها",plans.size.toString(),Modifier.weight(1f));StatBox("باقی‌مانده",upcoming.size.toString(),Modifier.weight(1f));StatBox("پیوست‌ها",files.size.toString(),Modifier.weight(1f))}}
         item{Row(verticalAlignment=Alignment.CenterVertically){Text("کارهای من",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold,color=ink,modifier=Modifier.weight(1f));TextButton(onClick=onAdd){Text("افزودن +")}}}
         if(upcoming.isEmpty())item{EmptyBox("برنامه‌ای برای انجام نداری 🌿","از تقویم یا دکمهٔ + برنامهٔ تازه بساز.")}
         items(upcoming.take(30),key={it.id}){item->PlanCard(item,onToggle,onDelete)}
@@ -387,11 +388,7 @@ class MainActivity:ComponentActivity(){
         items(subjects,key={it}){course->
             val attachmentCount=files.count{it.subject==course}
             val hasNote=notes[course].orEmpty().isNotBlank()
-            Card(
-                colors=CardDefaults.cardColors(containerColor=Color.White),
-                shape=RoundedCornerShape(20.dp),
-                modifier=Modifier.fillMaxWidth().clickable{onOpenCourse(course)}
-            ){
+            Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth().clickable{onOpenCourse(course)}){
                 Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
                     Box(Modifier.size(52.dp).background(Color(0xFFECEBFF),RoundedCornerShape(16.dp)),contentAlignment=Alignment.Center){
                         Icon(Icons.Default.MenuBook,null,tint=purple,modifier=Modifier.size(28.dp))
@@ -399,7 +396,7 @@ class MainActivity:ComponentActivity(){
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)){
                         Text(course,fontWeight=FontWeight.ExtraBold,color=ink,style=MaterialTheme.typography.titleMedium)
-                        Text((if(hasNote)"جزوهٔ تایپ‌شده دارد" else "هنوز جزوه‌ای نوشته نشده") + " · " + attachmentCount + " پیوست",color=muted,style=MaterialTheme.typography.labelSmall)
+                        Text((if(hasNote)"جزوهٔ تایپ‌شده دارد" else "هنوز جزوه‌ای نوشته نشده")+" · "+attachmentCount+" پیوست",color=muted,style=MaterialTheme.typography.labelSmall)
                     }
                     Icon(Icons.Default.ChevronLeft,null,tint=purple)
                 }
@@ -409,7 +406,7 @@ class MainActivity:ComponentActivity(){
 }
 
 @Composable private fun CourseNotebookScreen(
-    course:String,files:List<StudyFile>,notes:Map<String,String>,noteText:String,padding:PaddingValues,
+    course:String,files:List<StudyFile>,noteText:String,padding:PaddingValues,
     onBack:()->Unit,onNoteChange:(String)->Unit,onAddAttachment:()->Unit,
     onOpenFile:(StudyFile)->Unit,onDeleteFile:(StudyFile)->Unit
 ){
@@ -434,14 +431,7 @@ class MainActivity:ComponentActivity(){
                     }
                     Text("هر چیزی از این درس لازم داری اینجا بنویس؛ متن به‌صورت خودکار روی گوشی ذخیره می‌شود.",color=muted,style=MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value=noteText,
-                        onValueChange=onNoteChange,
-                        modifier=Modifier.fillMaxWidth(),
-                        minLines=9,
-                        placeholder={Text("عنوان مبحث، نکته‌های مهم، فرمول‌ها و خلاصهٔ درس را اینجا تایپ کن...")},
-                        shape=RoundedCornerShape(14.dp)
-                    )
+                    OutlinedTextField(value=noteText,onValueChange=onNoteChange,modifier=Modifier.fillMaxWidth(),minLines=9,placeholder={Text("عنوان مبحث، نکته‌های مهم، فرمول‌ها و خلاصهٔ درس را اینجا تایپ کن...")},shape=RoundedCornerShape(14.dp))
                     Text(if(noteText.isBlank())"هنوز چیزی ننوشتی" else noteText.length.toString()+" نویسه ذخیره‌شده",color=teal,style=MaterialTheme.typography.labelSmall,modifier=Modifier.align(Alignment.End))
                 }
             }
@@ -452,10 +442,7 @@ class MainActivity:ComponentActivity(){
                     Text("فایل‌ها و عکس‌های درس",fontWeight=FontWeight.ExtraBold,color=ink,style=MaterialTheme.typography.titleMedium)
                     Text("PDF، تصویر جزوه، اسلاید و فایل‌های مرتبط",color=muted,style=MaterialTheme.typography.labelSmall)
                 }
-                Button(onClick=onAddAttachment,shape=RoundedCornerShape(12.dp)){
-                    Icon(Icons.Default.Add,null)
-                    Text("افزودن")
-                }
+                Button(onClick=onAddAttachment,shape=RoundedCornerShape(12.dp)){Icon(Icons.Default.Add,null);Text("افزودن")}
             }
         }
         if(courseFiles.isEmpty())item{EmptyBox("هنوز پیوستی نداری","از دکمهٔ افزودن برای انتخاب عکس یا فایل از گوشی استفاده کن.")}
@@ -559,3 +546,70 @@ class MainActivity:ComponentActivity(){
             }
             if(kind=="امتحان"){
                 Row(verticalAlignment=Alignment.CenterVertically){
+                    Checkbox(checked=manualBoost,onCheckedChange={manualBoost=it})
+                    Text("خودم برنامهٔ جلسات تقویتی را تعیین می‌کنم",fontWeight=FontWeight.Bold,color=ink)
+                }
+                if(!manualBoost){
+                    Text("سطح فعلی‌ات در این درس چطوره؟",fontWeight=FontWeight.Bold,color=ink)
+                    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("ضعیف","متوسط","خوب").forEach{v->FilterChip(selected=level==v,onClick={level=v},label={Text(v)})}}
+                    Text("بر اساس سطح درس، تعداد جلسات پیشنهادی تنظیم می‌شود؛ زمان هر جلسه را هم خودت انتخاب کن.",color=teal,style=MaterialTheme.typography.bodySmall)
+                }else{
+                    Text("انتخاب سطح فعلی غیرفعال است؛ تعداد جلسات را مشخص کن.",color=muted,style=MaterialTheme.typography.bodySmall)
+                }
+                Text("مدت هر جلسهٔ تمرین",fontWeight=FontWeight.Bold,color=ink)
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    IconButton(onClick={practiceMinutes=(practiceMinutes-15).coerceAtLeast(15)}){Icon(Icons.Default.Remove,null)}
+                    Text("$practiceMinutes دقیقه",fontWeight=FontWeight.Bold)
+                    IconButton(onClick={practiceMinutes=(practiceMinutes+15).coerceAtMost(180)}){Icon(Icons.Default.Add,null)}
+                }
+                if(manualBoost){
+                    Text("تعداد جلسات در هر بازه",fontWeight=FontWeight.Bold,color=ink)
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        IconButton(onClick={boostFrequency=(boostFrequency-1).coerceAtLeast(1)}){Icon(Icons.Default.Remove,null)}
+                        Text("$boostFrequency جلسه",fontWeight=FontWeight.Bold)
+                        IconButton(onClick={boostFrequency=(boostFrequency+1).coerceAtMost(if(boostPeriod=="هفته")7 else 30)}){Icon(Icons.Default.Add,null)}
+                        FilterChip(selected=boostPeriod=="هفته",onClick={boostPeriod="هفته";boostFrequency=boostFrequency.coerceAtMost(7)},label={Text("در هفته")})
+                        FilterChip(selected=boostPeriod=="ماه",onClick={boostPeriod="ماه";boostFrequency=boostFrequency.coerceAtMost(30)},label={Text("در ماه")})
+                    }
+                    Text("مثلاً ۳ جلسه در هفته یا ۱۰ جلسه در ماه. زمان‌ها با برنامه‌های دیگر تداخل نخواهند داشت.",color=teal,style=MaterialTheme.typography.bodySmall)
+                }
+            }
+            if(kind=="تکلیف")Text("یادآوری چندمرحله‌ای تا قبل از موعد انجام تکلیف فعال می‌شود.",color=teal,style=MaterialTheme.typography.bodySmall)
+        }
+    },confirmButton={TextButton(onClick={if(title.isNotBlank()&&subject.isNotBlank())onSave(title.trim(),subject.trim(),kind,date,level,repeatMode,repeatUntil,manualBoost,practiceMinutes,boostFrequency,boostPeriod)}){Text("ذخیره")}},dismissButton={TextButton(onClick=dismiss){Text("انصراف")}})
+}
+
+@Composable private fun FileInfoDialog(dismiss:()->Unit,onChoose:(String,String)->Unit){
+    var subject by remember{mutableStateOf("")}
+    var topic by remember{mutableStateOf("")}
+    AlertDialog(onDismissRequest=dismiss,title={Text("افزودن فایل به درس")},text={Column{Text("اول درس و موضوع جزوه را مشخص کن؛ سپس فایل یا عکس را انتخاب کن.");OutlinedTextField(subject,{subject=it},label={Text("نام درس")},singleLine=true);OutlinedTextField(topic,{topic=it},label={Text("موضوع / فصل / جلسه")},singleLine=true)}},confirmButton={TextButton(onClick={onChoose(subject,topic)}){Text("انتخاب فایل")}},dismissButton={TextButton(onClick=dismiss){Text("انصراف")}})
+}
+
+@Composable private fun StatBox(label:String,value:String,modifier:Modifier){Card(modifier,colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)){Column(Modifier.padding(10.dp).fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.AutoGraph,null,tint=purple);Text(value,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold,color=ink);Text(label,style=MaterialTheme.typography.labelSmall,color=muted)}}}
+@Composable private fun EmptyBox(title:String,sub:String){Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(20.dp)){Column(Modifier.fillMaxWidth().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.AutoAwesome,null,tint=purple,modifier=Modifier.size(32.dp));Text(title,fontWeight=FontWeight.Bold,color=ink);Text(sub,color=muted,style=MaterialTheme.typography.bodySmall)}}}
+
+private fun dayStart(t:Long):Long=Calendar.getInstance().apply{timeInMillis=t;set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)}.timeInMillis
+private fun addDays(t:Long,n:Int)=Calendar.getInstance().apply{timeInMillis=t;add(Calendar.DAY_OF_MONTH,n)}.timeInMillis
+private fun shortDate(t:Long)=SimpleDateFormat("yyyy/MM/dd",Locale("fa")).format(Date(t))
+private fun monthTitle(t:Long)=SimpleDateFormat("MMMM yyyy",Locale("fa")).format(Date(t))
+private fun timeText(t:Long)=SimpleDateFormat("HH:mm",Locale.US).format(Date(t))
+
+private fun scheduleSingle(ctx:android.content.Context,item:PlanItem,message:String){
+    val delay=(item.date-System.currentTimeMillis()).coerceAtLeast(0)
+    val data=Data.Builder().putString("title",item.title).putString("subject",item.subject).putString("message",message).build()
+    val req=OneTimeWorkRequestBuilder<ReminderWorker>().setInputData(data).setInitialDelay(delay,TimeUnit.MILLISECONDS).build()
+    WorkManager.getInstance(ctx).enqueueUniqueWork("darsyar-"+item.id,ExistingWorkPolicy.REPLACE,req)
+}
+private fun scheduleReminders(ctx:android.content.Context,item:PlanItem){
+    val now=System.currentTimeMillis()
+    val offsets=when(item.kind){"امتحان"->listOf(7L,3L,1L);"تکلیف"->listOf(2L,1L,0L);else->listOf(0L)}
+    offsets.forEachIndexed{index,days->
+        val target=if(item.kind=="تکلیف"&&days==0L)item.date-TimeUnit.HOURS.toMillis(3) else item.date-TimeUnit.DAYS.toMillis(days)
+        if(target>now+TimeUnit.MINUTES.toMillis(1)){
+            val message=when(item.kind){"امتحان"->"یادآوری مطالعه: "+item.subject+" · "+listOf("یک هفته مانده","سه روز مانده","فردا امتحان داری")[index.coerceAtMost(2)];"تکلیف"->"برای انجام تکلیف "+item.title+" فرصت را از دست نده";else->"یادآوری برنامهٔ کلاسی"}
+            val data=Data.Builder().putString("title",item.title).putString("subject",item.subject).putString("message",message).build()
+            val req=OneTimeWorkRequestBuilder<ReminderWorker>().setInputData(data).setInitialDelay(target-now,TimeUnit.MILLISECONDS).build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork("darsyar-"+item.id+"-"+index,ExistingWorkPolicy.REPLACE,req)
+        }
+    }
+}
