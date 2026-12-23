@@ -38,7 +38,7 @@ import java.util.concurrent.TimeUnit
 
 private data class PlanItem(
     val id:String, val title:String, val subject:String, val kind:String,
-    val date:Long, val done:Boolean=false, val level:String="متوسط", val generated:Boolean=false, val durationMinutes:Int=0
+    val date:Long, val done:Boolean=false, val level:String="متوسط", val generated:Boolean=false, val durationMinutes:Int=0, val parentId:String=""
 )
 private data class StudyFile(val id:String,val name:String,val subject:String,val uri:String,val topic:String="")
 private val purple=Color(0xFF5C54CF)
@@ -61,7 +61,7 @@ class MainActivity:ComponentActivity(){
         val a=readArray("plans")
         mutableStateOf(List(a.length()){i->
             val o=a.optJSONObject(i)?:JSONObject()
-            PlanItem(o.optString("id"),o.optString("title"),o.optString("subject"),o.optString("kind"),o.optLong("date"),o.optBoolean("done"),o.optString("level","متوسط"),o.optBoolean("generated"),o.optInt("durationMinutes",0))
+            PlanItem(o.optString("id"),o.optString("title"),o.optString("subject"),o.optString("kind"),o.optLong("date"),o.optBoolean("done"),o.optString("level","متوسط"),o.optBoolean("generated"),o.optInt("durationMinutes",0),o.optString("parentId",""))
         })
     }
     var pendingFileSubject by remember{mutableStateOf("")}
@@ -86,7 +86,7 @@ class MainActivity:ComponentActivity(){
     }
     fun savePlans(){
         val a=JSONArray()
-        plans.forEach{a.put(JSONObject().put("id",it.id).put("title",it.title).put("subject",it.subject).put("kind",it.kind).put("date",it.date).put("done",it.done).put("level",it.level).put("generated",it.generated).put("durationMinutes",it.durationMinutes))}
+        plans.forEach{a.put(JSONObject().put("id",it.id).put("title",it.title).put("subject",it.subject).put("kind",it.kind).put("date",it.date).put("done",it.done).put("level",it.level).put("generated",it.generated).put("durationMinutes",it.durationMinutes).put("parentId",it.parentId))}
         prefs.edit().putString("plans",a.toString()).apply()
     }
     fun saveFiles(){
@@ -143,7 +143,7 @@ class MainActivity:ComponentActivity(){
                 }
             ){padding->
                 when(tab){
-                    0->HomeScreen(plans,files,padding,
+                    0->HomeScreen(plans,files,notes,padding,
                         onToggle={item->plans=plans.map{if(it.id==item.id)it.copy(done=!it.done)else it};savePlans()},
                         onDelete={item->plans=plans.filterNot{it.id==item.id};savePlans()},onAdd={showAdd=true},
                         onOpenCourse={course->selectedCourse=course;tab=2},hasNotebook={course->notes.containsKey(course)||files.any{it.subject==course}},
@@ -227,7 +227,7 @@ class MainActivity:ComponentActivity(){
                                 if(candidate>now+TimeUnit.MINUTES.toMillis(1) && !collides){chosenTime=candidate;break}
                             }
                             if(chosenTime!=null){
-                                val study=PlanItem(UUID.randomUUID().toString(),"جلسه تقویتی "+subject+" · "+sessionNo,subject,"مطالعه",chosenTime,false,if(manualBoost)"برنامه‌ریزی شخصی" else level,true,practiceMinutes)
+                                val study=PlanItem(UUID.randomUUID().toString(),"جلسه تقویتی "+subject+" · "+sessionNo,subject,"مطالعه",chosenTime,false,if(manualBoost)"برنامه‌ریزی شخصی" else level,true,practiceMinutes,item.id)
                                 plans=plans+study
                                 scheduleSingle(ctx,study,"جلسه تقویتی "+subject+" · "+practiceMinutes+" دقیقه")
                                 created++;sessionNo++
@@ -255,7 +255,7 @@ class MainActivity:ComponentActivity(){
                                         candidate<existingEnd && existing.date<sessionEnd
                                     }
                                     if(candidate>now+TimeUnit.MINUTES.toMillis(1) && !collides){
-                                        val study=PlanItem(UUID.randomUUID().toString(),"جلسه تقویتی "+subject+" · "+sessionNo,subject,"مطالعه",candidate,false,if(manualBoost)"برنامه‌ریزی شخصی" else level,true,practiceMinutes)
+                                        val study=PlanItem(UUID.randomUUID().toString(),"جلسه تقویتی "+subject+" · "+sessionNo,subject,"مطالعه",candidate,false,if(manualBoost)"برنامه‌ریزی شخصی" else level,true,practiceMinutes,item.id)
                                         plans=plans+study;scheduleSingle(ctx,study,"جلسه تقویتی "+subject+" · "+practiceMinutes+" دقیقه")
                                         created++;sessionNo++;break
                                     }
@@ -273,13 +273,16 @@ class MainActivity:ComponentActivity(){
 }
 
 @Composable private fun HomeScreen(
-    plans:List<PlanItem>,files:List<StudyFile>,padding:PaddingValues,
+    plans:List<PlanItem>,files:List<StudyFile>,notes:Map<String,String>,padding:PaddingValues,
     onToggle:(PlanItem)->Unit,onDelete:(PlanItem)->Unit,onAdd:()->Unit,
     onOpenCourse:(String)->Unit,hasNotebook:(String)->Boolean,onPractice:(PlanItem)->Unit
 ){
     val today=dayStart(System.currentTimeMillis())
-    val upcoming=plans.filter{!it.done&&it.date>=today}.sortedBy{it.date}
-    val done=plans.count{it.done}
+    val visible=plans.filter{!it.generated && it.kind in listOf("کلاس","امتحان") && it.date>=today}.sortedBy{it.date}
+    val done=plans.count{it.done && !it.generated}
+    val total=plans.count{!it.generated}
+    val courses=(plans.map{it.subject}+files.map{it.subject}+notes.keys).filter{it.isNotBlank()}.distinct().sorted()
+    var expandedExam by remember{mutableStateOf("")}
     LazyColumn(Modifier.fillMaxSize().padding(padding),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item{
             Card(colors=CardDefaults.cardColors(containerColor=purple),shape=RoundedCornerShape(26.dp)){
@@ -287,19 +290,52 @@ class MainActivity:ComponentActivity(){
                     Text("سلام قهرمان! 🌈",color=Color.White,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.ExtraBold)
                     Text("برنامه‌ات رو بچین و با خیال راحت پیش برو.",color=Color.White)
                     Spacer(Modifier.height(14.dp))
-                    Text(done.toString()+" کار انجام‌شده از "+plans.size+" برنامه",color=Color.White)
-                    LinearProgressIndicator(progress={if(plans.isEmpty())0f else done.toFloat()/plans.size},modifier=Modifier.fillMaxWidth().padding(top=8.dp).height(8.dp),color=Color(0xFF8DF0D1),trackColor=Color.White.copy(.25f))
-                    Text((if(plans.isEmpty())0 else done*100/plans.size).toString()+"٪ پیشرفت",color=Color.White,modifier=Modifier.align(Alignment.End))
+                    Text("$done کار انجام‌شده از $total برنامه",color=Color.White)
+                    LinearProgressIndicator(progress={if(total==0)0f else done.toFloat()/total},modifier=Modifier.fillMaxWidth().padding(top=8.dp).height(8.dp),color=Color(0xFF8DF0D1),trackColor=Color.White.copy(.25f))
+                    Text((if(total==0)0 else done*100/total).toString()+"٪ پیشرفت",color=Color.White,modifier=Modifier.align(Alignment.End))
                 }
             }
         }
-        item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){StatBox("برنامه‌ها",plans.size.toString(),Modifier.weight(1f));StatBox("باقی‌مانده",upcoming.size.toString(),Modifier.weight(1f));StatBox("پیوست‌ها",files.size.toString(),Modifier.weight(1f))}}
-        item{Row(verticalAlignment=Alignment.CenterVertically){Text("کارهای من",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold,color=ink,modifier=Modifier.weight(1f));TextButton(onClick=onAdd){Text("افزودن +")}}}
-        if(upcoming.isEmpty())item{EmptyBox("برنامه‌ای برای انجام نداری 🌿","از تقویم یا دکمهٔ + برنامهٔ تازه بساز.")}
-        items(upcoming.take(30),key={it.id}){item->PlanCard(item,onToggle,onDelete,hasNotebook,onOpenCourse,onPractice)}
+        item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){StatBox("کلاس و امتحان",visible.size.toString(),Modifier.weight(1f));StatBox("جزوه‌ها",courses.size.toString(),Modifier.weight(1f))}}
+        item{Row(verticalAlignment=Alignment.CenterVertically){Text("کلاس‌ها و امتحان‌ها",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold,color=ink,modifier=Modifier.weight(1f));TextButton(onClick=onAdd){Text("افزودن +")}}}
+        if(visible.isEmpty())item{EmptyBox("برنامه‌ای برای نمایش نیست 🌿","از دکمهٔ + کلاس یا امتحان جدید اضافه کن.")}
+        items(visible,key={it.id}){item->
+            Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+                PlanCard(item,onToggle,onDelete,hasNotebook,onOpenCourse,onPractice)
+                if(item.kind=="امتحان"){
+                    val sessions=plans.filter{it.generated && (it.parentId==item.id || (it.parentId.isBlank() && it.subject==item.subject))}.sortedBy{it.date}
+                    Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth().clickable{expandedExam=if(expandedExam==item.id)"" else item.id}.padding(horizontal=8.dp)){
+                        Text("جلسات تقویتی این امتحان · ${sessions.size}",color=purple,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+                        Icon(if(expandedExam==item.id)Icons.Default.ExpandLess else Icons.Default.ExpandMore,null,tint=purple)
+                    }
+                    if(expandedExam==item.id){
+                        if(sessions.isEmpty())EmptyBox("جلسه‌ای ثبت نشده","برای این امتحان هنوز جلسه تقویتی ساخته نشده.")
+                        sessions.forEach{session->
+                            val active=dayStart(session.date)==today
+                            PlanCard(session,onToggle,onDelete,hasNotebook,onOpenCourse,onPractice,active=active)
+                            if(!active)Text("این جلسه فقط در ${shortDate(session.date)} فعال می‌شود.",color=muted,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(start=12.dp))
+                        }
+                    }
+                }
+            }
+        }
         item{Text("جزوه‌های درسی",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,color=ink)}
-        if(files.isEmpty())item{Text("برای هر درس وارد بخش جزوه شو و نوشته‌ها، عکس‌ها و فایل‌ها را همان‌جا نگه دار.",color=muted,style=MaterialTheme.typography.bodySmall)}
-        items(files.take(3),key={it.id}){f->Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(14.dp)){Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.InsertDriveFile,null,tint=purple);Spacer(Modifier.width(8.dp));Text(f.name,maxLines=1,overflow=TextOverflow.Ellipsis,color=ink)}}}
+        if(courses.isEmpty())item{Text("برای هر درس از بخش جزوه یک جزوه بساز.",color=muted,style=MaterialTheme.typography.bodySmall)}
+        items(courses,key={it}){course->
+            val hasNote=!notes[course].isNullOrBlank()
+            val attachmentCount=files.count{it.subject==course}
+            Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().clickable{onOpenCourse(course)}){
+                Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){
+                    Icon(Icons.Default.MenuBook,null,tint=purple)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)){
+                        Text(course,fontWeight=FontWeight.Bold,color=ink)
+                        Text((if(hasNote)"متن جزوه ذخیره شده" else "جزوهٔ این درس")+" · "+attachmentCount+" فایل",color=muted,style=MaterialTheme.typography.labelSmall)
+                    }
+                    TextButton(onClick={onOpenCourse(course)}){Text("باز کردن")}
+                }
+            }
+        }
     }
 }
 
@@ -359,11 +395,11 @@ class MainActivity:ComponentActivity(){
     }
 }
 
-@Composable private fun PlanCard(item:PlanItem,onToggle:(PlanItem)->Unit,onDelete:(PlanItem)->Unit,hasNotebook:(String)->Boolean,onOpenCourse:(String)->Unit,onPractice:(PlanItem)->Unit){
+@Composable private fun PlanCard(item:PlanItem,onToggle:(PlanItem)->Unit,onDelete:(PlanItem)->Unit,hasNotebook:(String)->Boolean,onOpenCourse:(String)->Unit,onPractice:(PlanItem)->Unit,active:Boolean=true){
     val color=when(item.kind){"کلاس"->Color(0xFF3788D8);"امتحان"->Color(0xFF9A63D7);"تکلیف"->orange;else->teal}
     Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(17.dp)){
         Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically){
-            Checkbox(item.done,{onToggle(item)},colors=CheckboxDefaults.colors(checkedColor=teal))
+            Checkbox(item.done,{onToggle(item)},enabled=active,colors=CheckboxDefaults.colors(checkedColor=teal))
             Column(Modifier.weight(1f)){
                 Row(verticalAlignment=Alignment.CenterVertically){Text(item.title,fontWeight=FontWeight.Bold,color=ink);if(item.generated)Text(" · تقویتی",color=teal,style=MaterialTheme.typography.labelSmall)}
                 Text(item.subject.ifBlank{"بدون درس مشخص"}+" · "+item.kind,color=color,style=MaterialTheme.typography.labelSmall)
@@ -373,7 +409,7 @@ class MainActivity:ComponentActivity(){
             }
             Column(horizontalAlignment=Alignment.CenterHorizontally){
                 if(item.kind=="کلاس")TextButton(onClick={onOpenCourse(item.subject)}){Text(if(hasNotebook(item.subject))"رفتن به جزوه" else "جزوه این درس رو بساز")}
-                if(item.generated)TextButton(onClick={onPractice(item)}){Text("بریم تمرین؟",color=teal)}
+                if(item.generated)TextButton(onClick={onPractice(item)},enabled=active){Text("بریم تمرین؟",color=teal)}
                 IconButton(onClick={onDelete(item)}){Icon(Icons.Default.DeleteOutline,"حذف",tint=muted)}
             }
         }
@@ -469,6 +505,7 @@ class MainActivity:ComponentActivity(){
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun FocusScreen(
     padding:PaddingValues,seconds:Int,running:Boolean,sessions:Int,plans:List<PlanItem>,
     focusMinutes:Int,breakMinutes:Int,isBreak:Boolean,target:String,
@@ -477,19 +514,24 @@ class MainActivity:ComponentActivity(){
 ){
     var expanded by remember{mutableStateOf(false)}
     val today=dayStart(System.currentTimeMillis())
-    val todaysTasks=plans.filter{!it.done && dayStart(it.date)==today}
+    val todaysTasks=plans.filter{it.generated && !it.done && dayStart(it.date)==today}.sortedBy{it.date}
     Column(Modifier.fillMaxSize().padding(padding).padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
         Text("تمرین 🧠",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.ExtraBold,color=ink)
-        Text("برای تمرین، یکی از کارهای امروزت را انتخاب کن.",color=muted)
+        Text("در این بخش فقط جلسه‌های تقویتی امروز نمایش داده می‌شوند.",color=muted)
         ExposedDropdownMenuBox(expanded=expanded,onExpandedChange={expanded=!expanded}){
-            OutlinedTextField(value=target, onValueChange={},readOnly=true,label={Text("انتخاب کار امروز")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(expanded)},modifier=Modifier.menuAnchor().fillMaxWidth())
+            OutlinedTextField(value=target,onValueChange={},readOnly=true,label={Text("انتخاب جلسه تقویتی امروز")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(expanded)},modifier=Modifier.menuAnchor().fillMaxWidth())
             ExposedDropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){
-                DropdownMenuItem(text={Text("تمرین آزاد · بدون موضوع")},onClick={onTarget("");expanded=false})
+                DropdownMenuItem(text={Text("تمرین آزاد · بدون موضوع")},onClick={onTarget("");onFocusMinutes(25);expanded=false})
                 todaysTasks.forEach{p->
-                    DropdownMenuItem(text={Text(p.subject+" · "+p.title)},onClick={onTarget(p.subject+" · "+p.title);expanded=false})
+                    DropdownMenuItem(text={Text(p.subject+" · "+p.title+" · "+p.durationMinutes+" دقیقه")},onClick={
+                        onTarget(p.subject+" · "+p.title)
+                        onFocusMinutes(p.durationMinutes.coerceAtLeast(5))
+                        expanded=false
+                    })
                 }
             }
         }
+        if(todaysTasks.isEmpty())Text("امروز جلسه تقویتی برنامه‌ریزی‌شده‌ای نداری؛ می‌توانی تمرین آزاد انجام بدهی.",color=muted,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(8.dp))
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
             Text("مدت تمرین:")
@@ -513,7 +555,6 @@ class MainActivity:ComponentActivity(){
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun PlanDialog(availableCourses:List<String>,dismiss:()->Unit,onSave:(String,String,String,Long,String,Long,Boolean,Int,Int,String,List<Int>)->Unit){
     val c=LocalContext.current
     var title by remember{mutableStateOf("")}
