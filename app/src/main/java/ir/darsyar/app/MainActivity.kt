@@ -301,9 +301,9 @@ class MainActivity:ComponentActivity(){
         if(visible.isEmpty())item{EmptyBox("برنامه‌ای برای نمایش نیست 🌿","از دکمهٔ + کلاس یا امتحان جدید اضافه کن.")}
         items(visible,key={it.id}){item->
             Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
-                PlanCard(item,onToggle,onDelete,hasNotebook,onOpenCourse,onPractice)
+                PlanCard(item,onToggle,onDelete,hasNotebook,onOpenCourse,onPractice,onExamClick=if(item.kind=="امتحان")({expandedExam=if(expandedExam==item.id)"" else item.id})else null)
                 if(item.kind=="امتحان"){
-                    val sessions=plans.filter{it.generated && (it.parentId==item.id || (it.parentId.isBlank() && it.subject==item.subject))}.sortedBy{it.date}
+                    val sessions=plans.filter{it.generated && (it.parentId==item.id || (it.parentId.isBlank() && it.subject==item.subject && it.date<item.date))}.sortedBy{it.date}
                     Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth().clickable{expandedExam=if(expandedExam==item.id)"" else item.id}.padding(horizontal=8.dp)){
                         Text("جلسات تقویتی این امتحان · ${sessions.size}",color=purple,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
                         Icon(if(expandedExam==item.id)Icons.Default.ExpandLess else Icons.Default.ExpandMore,null,tint=purple)
@@ -395,9 +395,9 @@ class MainActivity:ComponentActivity(){
     }
 }
 
-@Composable private fun PlanCard(item:PlanItem,onToggle:(PlanItem)->Unit,onDelete:(PlanItem)->Unit,hasNotebook:(String)->Boolean,onOpenCourse:(String)->Unit,onPractice:(PlanItem)->Unit,active:Boolean=true){
+@Composable private fun PlanCard(item:PlanItem,onToggle:(PlanItem)->Unit,onDelete:(PlanItem)->Unit,hasNotebook:(String)->Boolean,onOpenCourse:(String)->Unit,onPractice:(PlanItem)->Unit,active:Boolean=true,onExamClick:(()->Unit)?=null){
     val color=when(item.kind){"کلاس"->Color(0xFF3788D8);"امتحان"->Color(0xFF9A63D7);"تکلیف"->orange;else->teal}
-    Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(17.dp)){
+    Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(17.dp),modifier=Modifier.then(if(item.kind=="امتحان"&&onExamClick!=null)Modifier.clickable{onExamClick()}else Modifier)){
         Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically){
             Checkbox(item.done,{onToggle(item)},enabled=active,colors=CheckboxDefaults.colors(checkedColor=teal))
             Column(Modifier.weight(1f)){
