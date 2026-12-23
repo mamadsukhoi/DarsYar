@@ -1,5 +1,3 @@
-import java.util.Base64
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -22,17 +20,6 @@ android {
     }
     buildFeatures { compose = true }
 }
-val createLauncherIcon by tasks.registering {
-    val encoded = layout.projectDirectory.file("src/main/icon/ic_launcher.webp.b64")
-    val output = layout.projectDirectory.file("src/main/res/mipmap-xxxhdpi/ic_launcher.webp")
-    inputs.file(encoded)
-    outputs.file(output)
-    doLast {
-        output.asFile.parentFile.mkdirs()
-        output.asFile.writeBytes(Base64.getDecoder().decode(encoded.asFile.readText().trim()))
-    }
-}
-tasks.named("preBuild").configure { dependsOn(createLauncherIcon) }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
