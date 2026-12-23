@@ -207,7 +207,13 @@ class MainActivity:ComponentActivity(){
                                 val studyDay=dayStart(date)-TimeUnit.DAYS.toMillis(offset.toLong())
                                 if(plans.any{it.generated && it.subject==subject && dayStart(it.date)==studyDay})continue
                                 for(hour in candidateHours){
-                                    val candidate=Calendar.getInstance().apply{timeInMillis=studyDay;set(Calendar.HOUR_OF_DAY,hour);set(Calendar.MINUTE=0);set(Calendar.SECOND=0);set(Calendar.MILLISECOND=0)}.timeInMillis
+                                    val slotCalendar = Calendar.getInstance()
+                                    slotCalendar.timeInMillis = studyDay
+                                    slotCalendar.set(Calendar.HOUR_OF_DAY, hour)
+                                    slotCalendar.set(Calendar.MINUTE, 0)
+                                    slotCalendar.set(Calendar.SECOND, 0)
+                                    slotCalendar.set(Calendar.MILLISECOND, 0)
+                                    val candidate = slotCalendar.timeInMillis
                                     val sessionEnd=candidate+TimeUnit.MINUTES.toMillis(practiceMinutes.toLong())
                                     val collides=plans.any{existing->
                                         val existingDuration=if(existing.generated)practiceMinutes else when(existing.kind){"کلاس"->90;"امتحان"->120;else->60}
