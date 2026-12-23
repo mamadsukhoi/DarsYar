@@ -158,7 +158,7 @@ class MainActivity:ComponentActivity(){
             if(showAdd)PlanDialog(
                 dismiss={showAdd=false},
                 onSave={title,subject,kind,date,level,repeatMode,repeatUntil->
-                    val item=PlanItem(UUID.randomUUID().toString(),title,subject,kind,date,false,level,false)
+                    val item=PlanItem(UUID.randomUUID().toString(),if(kind=="کلاس"&&repeatMode!="بدون تکرار")title+" · جلسه 1" else title,subject,kind,date,false,level,false)
                     plans=plans+item
                     savePlans()
                     scheduleReminders(ctx,item)
@@ -306,6 +306,7 @@ class MainActivity:ComponentActivity(){
                 Row(verticalAlignment=Alignment.CenterVertically){Text(item.title,fontWeight=FontWeight.Bold,color=ink);if(item.generated)Text(" · تقویتی",color=teal,style=MaterialTheme.typography.labelSmall)}
                 Text(item.subject.ifBlank{"بدون درس مشخص"}+" · "+item.kind,color=color,style=MaterialTheme.typography.labelSmall)
                 Text(shortDate(item.date)+" · "+timeText(item.date),color=muted,style=MaterialTheme.typography.labelSmall)
+                if(item.kind=="کلاس")Text(if(item.done)"حضور: شرکت کرده ✓" else "حضور: ثبت نشده / غیبت",color=if(item.done)teal else muted,style=MaterialTheme.typography.labelSmall)
                 if(item.kind=="امتحان")Text("سطح درس: "+item.level,color=if(item.level=="ضعیف")Color(0xFFD65B5B)else muted,style=MaterialTheme.typography.labelSmall)
             }
             IconButton(onClick={onDelete(item)}){Icon(Icons.Default.DeleteOutline,"حذف",tint=muted)}
